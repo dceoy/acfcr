@@ -15,6 +15,9 @@ import (
 	"github.com/dceoy/agfbc/internal/validate"
 )
 
+// canonicalPath is injectable in tests to cover path-resolution failures.
+var canonicalPath = config.CanonicalPath
+
 func (a *App) runCmd(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(a.Stderr)
@@ -95,6 +98,11 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 		return ExitUsage
 	}
 
+	if err := validatePathOverlaps(jobs, resultFile); err != nil {
+		_, _ = fmt.Fprintf(a.Stderr, "agfbc run: %v\n", err)
+		return ExitUsage
+	}
+
 	applyRunOverrides(cfg, visited["timeout"], timeout, visited["max-concurrency"], maxConcurrency, noOutputFooter, noStdoutRecovery)
 
 	res, err := runner.New(cfg, a.NewExecutor()).Run(ctx, jobs, runner.Options{
@@ -126,6 +134,46 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 		return ExitError
 	}
 	return ExitOK
+}
+
+// validatePathOverlaps rejects destinations (--result-file and every job
+// out_file) that resolve to a prompt_file or to each other, before any rung
+// runs and stale-output cleanup can delete an input.
+func validatePathOverlaps(jobs []config.Job, resultFile string) error {
+	prompts := make(map[string]struct{}, len(jobs))
+	outs := make(map[string]int, len(jobs))
+	resolvedOuts := make([]string, len(jobs))
+	for i, j := range jobs {
+		promptPath, err := canonicalPath(j.PromptFile)
+		if err != nil {
+			return fmt.Errorf("jobs[%d].prompt_file %q: %w", i, j.PromptFile, err)
+		}
+		prompts[promptPath] = struct{}{}
+		outPath, err := canonicalPath(j.OutFile)
+		if err != nil {
+			return fmt.Errorf("jobs[%d].out_file %q: %w", i, j.OutFile, err)
+		}
+		outs[outPath] = i
+		resolvedOuts[i] = outPath
+	}
+	for i, j := range jobs {
+		if _, clash := prompts[resolvedOuts[i]]; clash {
+			return fmt.Errorf("jobs[%d].out_file %q overlaps a prompt_file", i, j.OutFile)
+		}
+	}
+	if resultFile != "" {
+		resultPath, err := canonicalPath(resultFile)
+		if err != nil {
+			return fmt.Errorf("--result-file %q: %w", resultFile, err)
+		}
+		if _, clash := prompts[resultPath]; clash {
+			return fmt.Errorf("--result-file %q overlaps a prompt_file", resultFile)
+		}
+		if idx, clash := outs[resultPath]; clash {
+			return fmt.Errorf("--result-file %q overlaps jobs[%d].out_file", resultFile, idx)
+		}
+	}
+	return nil
 }
 
 func resolveJobs(jobsFile, promptFile, outFile string) ([]config.Job, error) {
@@ -167,10 +215,9 @@ func applyRunOverrides(
 	noStdoutRecovery bool,
 ) {
 	if overrideTimeout {
-		oldDefault := cfg.Defaults.Timeout
 		cfg.Defaults.Timeout = config.Duration(timeout)
 		for i := range cfg.Rungs {
-			if cfg.Rungs[i].Timeout == oldDefault {
+			if !cfg.Rungs[i].TimeoutExplicit() {
 				cfg.Rungs[i].Timeout = config.Duration(timeout)
 			}
 		}

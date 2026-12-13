@@ -16,6 +16,8 @@ import (
 
 const defaultKillGrace = 5 * time.Second
 
+const groupPollInterval = 5 * time.Millisecond
+
 // Executor runs a single subprocess request.
 type Executor interface {
 	Run(ctx context.Context, req Request) Result
@@ -43,6 +45,9 @@ type Result struct {
 	SpawnErr    error
 	TimedOut    bool
 	Canceled    bool
+	// StdoutTruncated reports that stdout exceeded MaxStdoutBytes and the
+	// captured Stdout is an incomplete prefix.
+	StdoutTruncated bool
 }
 
 // ExecExecutor implements Executor using os/exec.
@@ -120,9 +125,10 @@ func (ExecExecutor) Run(ctx context.Context, req Request) Result {
 	select {
 	case wr := <-waitCh:
 		res := Result{
-			Stdout:      stdoutBuf.Bytes(),
-			StderrBytes: stderrCounter.n,
-			Duration:    time.Since(start),
+			Stdout:          stdoutBuf.Bytes(),
+			StderrBytes:     stderrCounter.n,
+			Duration:        time.Since(start),
+			StdoutTruncated: stdoutBuf.truncated,
 		}
 		if wr.err == nil {
 			zero := 0
@@ -140,19 +146,21 @@ func (ExecExecutor) Run(ctx context.Context, req Request) Result {
 	case <-ctx.Done():
 		terminateAndReap(cmd.Process, grace, waitCh)
 		return Result{
-			Stdout:      stdoutBuf.Bytes(),
-			StderrBytes: stderrCounter.n,
-			Duration:    time.Since(start),
-			Canceled:    true,
+			Stdout:          stdoutBuf.Bytes(),
+			StderrBytes:     stderrCounter.n,
+			Duration:        time.Since(start),
+			Canceled:        true,
+			StdoutTruncated: stdoutBuf.truncated,
 		}
 
 	case <-timeoutCh:
 		terminateAndReap(cmd.Process, grace, waitCh)
 		return Result{
-			Stdout:      stdoutBuf.Bytes(),
-			StderrBytes: stderrCounter.n,
-			Duration:    time.Since(start),
-			TimedOut:    true,
+			Stdout:          stdoutBuf.Bytes(),
+			StderrBytes:     stderrCounter.n,
+			Duration:        time.Since(start),
+			TimedOut:        true,
+			StdoutTruncated: stdoutBuf.truncated,
 		}
 	}
 }
@@ -161,12 +169,30 @@ func terminateAndReap[T any](p *os.Process, grace time.Duration, waitCh <-chan T
 	terminateGroup(p)
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
-	select {
-	case <-waitCh:
-		return
-	case <-timer.C:
-		killGroup(p)
-		<-waitCh
+	waited := false
+	for {
+		if !waited {
+			select {
+			case <-waitCh:
+				waited = true
+			case <-timer.C:
+				killGroup(p)
+				<-waitCh
+				return
+			}
+			continue
+		}
+		// The leader is reaped, but group members that ignored SIGTERM
+		// may survive; keep checking until the grace deadline.
+		if !processGroupAlive(p) {
+			return
+		}
+		select {
+		case <-timer.C:
+			killGroup(p)
+			return
+		case <-time.After(groupPollInterval):
+		}
 	}
 }
 
@@ -191,15 +217,22 @@ func mergeEnv(base []string, overrides map[string]string) []string {
 }
 
 type boundedBuffer struct {
-	buf   bytes.Buffer
-	limit int64
+	buf       bytes.Buffer
+	limit     int64
+	truncated bool
 }
 
 func (b *boundedBuffer) Write(p []byte) (int, error) {
 	if b.limit <= 0 {
+		if len(p) > 0 {
+			b.truncated = true
+		}
 		return len(p), nil
 	}
 	rem := b.limit - int64(b.buf.Len())
+	if int64(len(p)) > rem {
+		b.truncated = true
+	}
 	if rem > 0 {
 		n := int64(len(p))
 		if n > rem {

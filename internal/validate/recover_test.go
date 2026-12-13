@@ -70,6 +70,21 @@ func TestRecoverFromStdout(t *testing.T) {
 			wantContent: `[1, 2, 3]`,
 		},
 		{
+			name:         "nested diagnostic skipped whole, payload recovered",
+			stdout:       `{"debug":{"plan":"draft"}} {"plan":"final"}`,
+			kind:         KindJSON,
+			requiredKeys: []string{"plan"},
+			wantOK:       true,
+			wantContent:  `{"plan":"final"}`,
+		},
+		{
+			name:         "nested diagnostic only is not recovered",
+			stdout:       `{"debug":{"plan":"draft"}}`,
+			kind:         KindJSON,
+			requiredKeys: []string{"plan"},
+			wantOK:       false,
+		},
+		{
 			name:         "no valid json matching required keys",
 			stdout:       `{"only":"a"} and {broken`,
 			kind:         KindJSON,

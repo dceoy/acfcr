@@ -74,12 +74,18 @@ func TestParseValidAndNormalize(t *testing.T) {
 	}
 
 	r0 := cfg.Rungs[0]
+	if r0.TimeoutExplicit() {
+		t.Error("Rungs[0].TimeoutExplicit() = true, want false for inherited timeout")
+	}
 	if r0.Name != "first" || r0.Stdin != StdinNone || r0.Timeout.Duration() != 2*time.Minute ||
 		r0.MaxConcurrency != 4 || r0.StdoutRecovery || r0.Env["FOO"] != "bar" || r0.Workdir != "/tmp" {
 		t.Errorf("unexpected rung[0]: %+v", r0)
 	}
 
 	r1 := cfg.Rungs[1]
+	if !r1.TimeoutExplicit() {
+		t.Error("Rungs[1].TimeoutExplicit() = false, want true for explicit timeout")
+	}
 	if r1.Name != "second" || r1.Stdin != StdinPrompt || r1.Timeout.Duration() != 30*time.Second ||
 		r1.MaxConcurrency != 0 || !r1.StdoutRecovery {
 		t.Errorf("unexpected rung[1]: %+v", r1)
@@ -225,6 +231,21 @@ func TestParseErrors(t *testing.T) {
 			input:   `{"version":1,"rungs":[{"name":"a","argv":["x"],"env":{"A=B":"1"}}]}`,
 			wantErr: "invalid key",
 		},
+		{
+			name:    "null argv element",
+			input:   `{"version":1,"rungs":[{"name":"a","argv":["agent","--model",null]}]}`,
+			wantErr: "must not be null",
+		},
+		{
+			name:    "null env value",
+			input:   `{"version":1,"rungs":[{"name":"a","argv":["x"],"env":{"MODE":null}}]}`,
+			wantErr: "must not be null",
+		},
+		{
+			name:    "non-string argv element",
+			input:   `{"version":1,"rungs":[{"name":"a","argv":["x",1]}]}`,
+			wantErr: "must be a string",
+		},
 	}
 
 	for _, tt := range tests {
@@ -237,6 +258,19 @@ func TestParseErrors(t *testing.T) {
 				t.Errorf("Parse() error = %q, want substring %q", err.Error(), tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestParseExplicitEmptyStringsValid(t *testing.T) {
+	cfg, err := Parse(strings.NewReader(`{"version":1,"rungs":[{"name":"a","argv":["x",""],"env":{"MODE":""}}]}`))
+	if err != nil {
+		t.Fatalf("Parse() error = %v, want explicit empty strings valid", err)
+	}
+	if v, ok := cfg.Rungs[0].Env["MODE"]; !ok || v != "" {
+		t.Errorf("Env[MODE] = %q (present=%v), want present empty string", v, ok)
+	}
+	if cfg.Rungs[0].Argv[1] != "" {
+		t.Errorf("Argv[1] = %q, want empty string", cfg.Rungs[0].Argv[1])
 	}
 }
 

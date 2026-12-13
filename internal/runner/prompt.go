@@ -14,6 +14,7 @@ var (
 	mkTempDir       = os.MkdirTemp
 	filepathAbs     = filepath.Abs
 	writePromptFile = os.WriteFile
+	removeOutFile   = os.Remove
 )
 
 type preparedJob struct {

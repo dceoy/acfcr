@@ -94,6 +94,9 @@ func extractJSON(stdout []byte, requiredKeys []string) []byte {
 		if ok, _ := JSONBytes(raw, requiredKeys); ok {
 			return raw
 		}
+		// Skip the whole decoded value so a nested object failing the
+		// top-level key check is not retried at its inner braces.
+		i += int(dec.InputOffset()) - 1
 	}
 	return nil
 }

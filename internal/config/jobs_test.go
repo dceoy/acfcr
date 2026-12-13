@@ -135,3 +135,65 @@ func TestValidateJobsErrors(t *testing.T) {
 		t.Errorf("ValidateJobs() with failing filepathAbs err = %v, want abs failed", err)
 	}
 }
+
+func TestValidateJobsSymlinkedParentDuplicates(t *testing.T) {
+	dir := t.TempDir()
+	prompt := filepath.Join(dir, "p.txt")
+	if err := os.WriteFile(prompt, []byte("prompt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	realDir := filepath.Join(dir, "real")
+	if err := os.Mkdir(realDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(realDir, link); err != nil {
+		t.Fatal(err)
+	}
+
+	// Output file does not exist yet; the symlinked parent aliases it.
+	jobs := []Job{
+		{PromptFile: prompt, OutFile: filepath.Join(realDir, "out.json")},
+		{PromptFile: prompt, OutFile: filepath.Join(link, "out.json")},
+	}
+	if err := ValidateJobs(jobs); err == nil || !strings.Contains(err.Error(), "duplicates") {
+		t.Errorf("ValidateJobs(symlinked parent) err = %v, want duplicates error", err)
+	}
+
+	// An existing output file reached through a symlink also duplicates.
+	target := filepath.Join(realDir, "target.json")
+	if err := os.WriteFile(target, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkFile := filepath.Join(dir, "alias.json")
+	if err := os.Symlink(target, linkFile); err != nil {
+		t.Fatal(err)
+	}
+	jobs = []Job{
+		{PromptFile: prompt, OutFile: target},
+		{PromptFile: prompt, OutFile: linkFile},
+	}
+	if err := ValidateJobs(jobs); err == nil || !strings.Contains(err.Error(), "duplicates") {
+		t.Errorf("ValidateJobs(symlinked file) err = %v, want duplicates error", err)
+	}
+}
+
+func TestCanonicalPathEvalSymlinksFailure(t *testing.T) {
+	origEval := evalSymlinks
+	t.Cleanup(func() { evalSymlinks = origEval })
+	evalSymlinks = func(string) (string, error) { return "", errors.New("eval failed") }
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sub", "out.json")
+	got, err := CanonicalPath(path)
+	if err != nil {
+		t.Fatalf("CanonicalPath() error = %v, want fallback to absolute path", err)
+	}
+	want, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("CanonicalPath() = %q, want %q", got, want)
+	}
+}

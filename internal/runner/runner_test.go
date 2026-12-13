@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -344,4 +346,96 @@ func TestPreparePromptsErrors(t *testing.T) {
 			t.Fatal("expected error from writePromptFile")
 		}
 	})
+}
+
+func TestRunnerStaleRemovalErrors(t *testing.T) {
+	dir := t.TempDir()
+	promptPath := filepath.Join(dir, "p.txt")
+	outPath := filepath.Join(dir, "out.json")
+	if err := os.WriteFile(promptPath, []byte("hi"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A valid stale file must never be adopted when removal fails.
+	if err := os.WriteFile(outPath, []byte(`{"ok":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	job := config.Job{PromptFile: promptPath, OutFile: outPath}
+	cfg := baseConfig(config.Rung{Name: "r1", Argv: []string{"r1", "{out_file}"}})
+
+	t.Run("non-NotExist removal error propagates without spawning", func(t *testing.T) {
+		orig := removeOutFile
+		t.Cleanup(func() { removeOutFile = orig })
+		removeOutFile = func(string) error { return errors.New("cannot unlink") }
+
+		var calls atomic.Int32
+		exec := funcExecutor(func(_ context.Context, req proc.Request) proc.Result {
+			calls.Add(1)
+			return proc.Result{ExitCode: intPtr(0)}
+		})
+		res, err := New(cfg, exec).Run(context.Background(), []config.Job{job}, Options{OutputKind: validate.KindJSON})
+		if err == nil || !strings.Contains(err.Error(), "remove stale out_file") {
+			t.Fatalf("Run() err = %v, want remove stale out_file error", err)
+		}
+		if res != nil {
+			t.Errorf("Run() res = %+v, want nil on runtime I/O error", res)
+		}
+		if calls.Load() != 0 {
+			t.Errorf("executor calls = %d, want 0 when stale removal fails", calls.Load())
+		}
+	})
+
+	t.Run("NotExist removal error is ignored", func(t *testing.T) {
+		orig := removeOutFile
+		t.Cleanup(func() { removeOutFile = orig })
+		removeOutFile = func(string) error { return fmt.Errorf("gone: %w", fs.ErrNotExist) }
+
+		exec := funcExecutor(func(_ context.Context, req proc.Request) proc.Result {
+			_ = os.WriteFile(req.Argv[1], []byte(`{"ok":true}`), 0o600)
+			return proc.Result{ExitCode: intPtr(0)}
+		})
+		res, err := New(cfg, exec).Run(context.Background(), []config.Job{job}, Options{OutputKind: validate.KindJSON})
+		if err != nil || !res.OK {
+			t.Fatalf("Run() = (%+v, %v), want OK with NotExist removal ignored", res, err)
+		}
+	})
+}
+
+func TestRunnerSkipsTruncatedStdoutRecovery(t *testing.T) {
+	dir := t.TempDir()
+	promptPath := filepath.Join(dir, "p.txt")
+	outPath := filepath.Join(dir, "out.txt")
+	if err := os.WriteFile(promptPath, []byte("hi"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := baseConfig(
+		config.Rung{Name: "r-truncated", Argv: []string{"r-truncated"}, StdoutRecovery: true},
+		config.Rung{Name: "r-file", Argv: []string{"r-file", "{out_file}"}, StdoutRecovery: true},
+	)
+	exec := funcExecutor(func(_ context.Context, req proc.Request) proc.Result {
+		if req.Argv[0] == "r-truncated" {
+			// Capped capture of a longer reply: "abcd" is a truncated prefix.
+			return proc.Result{ExitCode: intPtr(0), Stdout: []byte("abcd"), StdoutTruncated: true}
+		}
+		_ = os.WriteFile(req.Argv[1], []byte("complete"), 0o600)
+		return proc.Result{ExitCode: intPtr(0)}
+	})
+
+	res, err := New(cfg, exec).Run(context.Background(), []config.Job{{PromptFile: promptPath, OutFile: outPath}}, Options{OutputKind: validate.KindText})
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if !res.OK || res.Jobs[0].ChosenRung == nil || *res.Jobs[0].ChosenRung != "r-file" {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	if got := res.Jobs[0].Attempts[0].Reason; got != ReasonMissingOutput {
+		t.Errorf("truncated attempt reason = %q, want %q", got, ReasonMissingOutput)
+	}
+	data, err := os.ReadFile(outPath) // #nosec G304 -- test temp path
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "complete" {
+		t.Errorf("out_file = %q, want %q from winning rung file", string(data), "complete")
+	}
 }

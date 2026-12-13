@@ -13,6 +13,39 @@ import (
 // filepathAbs is injectable in tests to cover filepath.Abs failure paths.
 var filepathAbs = filepath.Abs
 
+// evalSymlinks is injectable in tests to cover symlink-resolution failures.
+var evalSymlinks = filepath.EvalSymlinks
+
+// CanonicalPath returns the absolute form of path with symlinks in the
+// nearest existing ancestor (or in path itself, when it exists) resolved,
+// so directory aliases such as a symlinked parent compare equal.
+func CanonicalPath(path string) (string, error) {
+	absPath, err := filepathAbs(path)
+	if err != nil {
+		return "", err
+	}
+	return canonicalAbs(absPath), nil
+}
+
+func canonicalAbs(absPath string) string {
+	if resolved, err := evalSymlinks(absPath); err == nil {
+		return resolved
+	}
+	dir := filepath.Dir(absPath)
+	suffix := filepath.Base(absPath)
+	for {
+		if resolved, err := evalSymlinks(dir); err == nil {
+			return filepath.Join(resolved, suffix)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return absPath
+		}
+		suffix = filepath.Join(filepath.Base(dir), suffix)
+		dir = parent
+	}
+}
+
 // Job describes a single prompt-to-output unit of work.
 type Job struct {
 	PromptFile string `json:"prompt_file"`
@@ -66,7 +99,7 @@ func ValidateJobs(jobs []Job) error {
 		if strings.TrimSpace(j.OutFile) == "" {
 			return fmt.Errorf("jobs[%d].out_file is required", i)
 		}
-		absOut, err := filepathAbs(j.OutFile)
+		absOut, err := CanonicalPath(j.OutFile)
 		if err != nil {
 			return fmt.Errorf("jobs[%d].out_file %q: %w", i, j.OutFile, err)
 		}

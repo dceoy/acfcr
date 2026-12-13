@@ -70,6 +70,38 @@ func TestHelperProcess(t *testing.T) {
 		}
 		_ = child.Wait()
 		os.Exit(0)
+	case "spawn_child_term_ignoring":
+		// TERM-compliant parent (default disposition) whose grandchild
+		// ignores SIGTERM and does not hold the stdout/stderr pipes open.
+		devnull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0) // #nosec G304 -- devnull path constant
+		if err != nil {
+			os.Exit(3)
+		}
+		defer func() { _ = devnull.Close() }()
+		child := exec.Command(os.Args[0], "-test.run=^TestHelperProcess$") // #nosec G204 -- self-reexec test helper
+		child.Env = append(os.Environ(), "AGFBC_PROC_HELPER=trap_term")
+		child.Stdout = devnull
+		child.Stderr = devnull
+		if err := child.Start(); err != nil {
+			os.Exit(3)
+		}
+		// Wait until the grandchild has installed its SIGTERM ignore.
+		ready := os.Getenv("AGFBC_READY_FILE")
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			if _, err := os.Stat(ready); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				os.Exit(4)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		if pidFile := os.Getenv("AGFBC_PID_FILE"); pidFile != "" {
+			_ = os.WriteFile(pidFile, []byte(strconv.Itoa(child.Process.Pid)), 0o600)
+		}
+		time.Sleep(30 * time.Second)
+		os.Exit(0)
 	default:
 		os.Exit(99)
 	}
@@ -219,11 +251,26 @@ func TestExecExecutorBasicCases(t *testing.T) {
 		if len(res.Stdout) != 128 {
 			t.Errorf("len(Stdout) = %d, want 128", len(res.Stdout))
 		}
+		if !res.StdoutTruncated {
+			t.Error("StdoutTruncated = false, want true when stdout exceeds cap")
+		}
+
+		req.MaxStdoutBytes = 8192
+		resFull := ex.Run(context.Background(), req)
+		if len(resFull.Stdout) != 4096 {
+			t.Errorf("len(Stdout) = %d, want 4096", len(resFull.Stdout))
+		}
+		if resFull.StdoutTruncated {
+			t.Error("StdoutTruncated = true, want false when stdout fits cap")
+		}
 
 		req.MaxStdoutBytes = 0
 		res0 := ex.Run(context.Background(), req)
 		if len(res0.Stdout) != 0 {
 			t.Errorf("len(Stdout) with cap 0 = %d, want 0", len(res0.Stdout))
+		}
+		if !res0.StdoutTruncated {
+			t.Error("StdoutTruncated = false, want true when cap 0 discards stdout")
 		}
 	})
 }
@@ -297,5 +344,45 @@ func TestExecExecutorTimeoutAndCancel(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		t.Fatalf("grandchild process %d still alive after process group kill", childPID)
+	})
+
+	t.Run("process group kill tracks TERM-ignoring grandchild after leader exits", func(t *testing.T) {
+		dir := t.TempDir()
+		pidFile := filepath.Join(dir, "child.pid")
+		readyFile := filepath.Join(dir, "ready")
+		req := helperReq("spawn_child_term_ignoring")
+		req.Env["AGFBC_PID_FILE"] = pidFile
+		req.Env["AGFBC_READY_FILE"] = readyFile
+		req.Timeout = 0
+		req.KillGrace = 50 * time.Millisecond
+
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan Result, 1)
+		go func() {
+			done <- ex.Run(ctx, req)
+		}()
+
+		pidStr := strings.TrimSpace(waitForFile(t, pidFile))
+		childPID, err := strconv.Atoi(pidStr)
+		if err != nil {
+			t.Fatalf("parse child pid %q: %v", pidStr, err)
+		}
+		// Best-effort cleanup if an assertion fails before the fix kills it.
+		t.Cleanup(func() { _ = syscall.Kill(childPID, syscall.SIGKILL) })
+		cancel()
+
+		res := <-done
+		if !res.Canceled {
+			t.Fatalf("expected Canceled=true, got %+v", res)
+		}
+
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if err := syscall.Kill(childPID, 0); err == syscall.ESRCH {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("TERM-ignoring grandchild %d still alive after leader exit and grace kill", childPID)
 	})
 }

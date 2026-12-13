@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -55,7 +56,10 @@ func (r *Runner) Run(ctx context.Context, jobs []config.Job, opts Options) (*Res
 		if len(pending) == 0 || ctx.Err() != nil {
 			break
 		}
-		attempts := r.runRung(ctx, rung, prepared, pending, runID, opts)
+		attempts, err := r.runRung(ctx, rung, prepared, pending, runID, opts)
+		if err != nil {
+			return nil, err
+		}
 		nextPending := make([]int, 0, len(pending))
 		for pos, jobIdx := range pending {
 			att := attempts[pos]
@@ -85,8 +89,9 @@ func (r *Runner) runRung(
 	pending []int,
 	runID string,
 	opts Options,
-) []Attempt {
+) ([]Attempt, error) {
 	attempts := make([]Attempt, len(pending))
+	attemptErrs := make([]error, len(pending))
 	var sem chan struct{}
 	if rung.MaxConcurrency > 0 {
 		sem = make(chan struct{}, rung.MaxConcurrency)
@@ -106,11 +111,16 @@ func (r *Runner) runRung(
 					return
 				}
 			}
-			attempts[pos] = r.runAttempt(ctx, rung, prepared[jobIdx], runID, jobIdx, opts)
+			attempts[pos], attemptErrs[pos] = r.runAttempt(ctx, rung, prepared[jobIdx], runID, jobIdx, opts)
 		}(pos, jobIdx)
 	}
 	wg.Wait()
-	return attempts
+	for _, err := range attemptErrs {
+		if err != nil {
+			return attempts, err
+		}
+	}
+	return attempts, nil
 }
 
 func (r *Runner) runAttempt(
@@ -120,9 +130,13 @@ func (r *Runner) runAttempt(
 	runID string,
 	jobIdx int,
 	opts Options,
-) Attempt {
+) (Attempt, error) {
 	// Never allow a stale output from a prior run or failed rung to count.
-	_ = os.Remove(pj.absOutFile)
+	// A removal failure other than "not exist" is a runtime I/O error:
+	// validating the path could accept the stale file as this rung's output.
+	if err := removeOutFile(pj.absOutFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Attempt{Rung: rung.Name}, fmt.Errorf("remove stale out_file %q: %w", pj.origOutFile, err)
+	}
 
 	sessionID := fmt.Sprintf("agfbc-%s-%d", runID, jobIdx)
 	req := proc.Request{
@@ -148,37 +162,39 @@ func (r *Runner) runAttempt(
 
 	if res.Canceled {
 		att.Reason = ReasonCanceled
-		return att
+		return att, nil
 	}
 	if res.SpawnErr != nil {
 		att.Reason = ReasonSpawnError
-		return att
+		return att, nil
 	}
 	if res.TimedOut {
 		if ok, _ := validate.Output(pj.absOutFile, opts.OutputKind, opts.RequiredKeys); ok {
 			att.Reason = ReasonTimeoutAdopted
 			att.Via = ViaFile
-			return att
+			return att, nil
 		}
 		att.Reason = ReasonTimeout
-		return att
+		return att, nil
 	}
 	if res.ExitCode == nil || *res.ExitCode != 0 {
 		att.Reason = ReasonNonzeroExit
-		return att
+		return att, nil
 	}
 
 	if ok, reason := validate.Output(pj.absOutFile, opts.OutputKind, opts.RequiredKeys); ok {
 		att.Reason = ReasonOK
 		att.Via = ViaFile
-		return att
-	} else if rung.StdoutRecovery && validate.RecoverFromStdout(res.Stdout, pj.absOutFile, opts.OutputKind, opts.RequiredKeys) {
+		return att, nil
+	} else if rung.StdoutRecovery && !res.StdoutTruncated && validate.RecoverFromStdout(res.Stdout, pj.absOutFile, opts.OutputKind, opts.RequiredKeys) {
+		// Truncated stdout is an incomplete prefix; never recover it as
+		// a complete reply. Independently valid files above still count.
 		att.Reason = ReasonOK
 		att.Via = ViaStdout
-		return att
+		return att, nil
 	} else {
 		att.Reason = Reason(reason)
-		return att
+		return att, nil
 	}
 }
 

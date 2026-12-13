@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dceoy/agfbc/internal/config"
 	"github.com/dceoy/agfbc/internal/proc"
@@ -499,4 +500,139 @@ func TestRunErrors(t *testing.T) {
 			t.Errorf("result-file write error exit = %d, want %d", code, ExitError)
 		}
 	})
+}
+
+func TestRunPathOverlaps(t *testing.T) {
+	dir := t.TempDir()
+	promptPath := filepath.Join(dir, "prompt.txt")
+	outPath := filepath.Join(dir, "out.json")
+	if err := os.WriteFile(promptPath, []byte("PROMPT-ORIGINAL"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(outPath, []byte("OUT-ORIGINAL"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(dir, "cfg.json")
+	writeJSONFile(t, cfgPath, map[string]any{
+		"version": 1,
+		"rungs": []map[string]any{
+			{
+				"name": "r1",
+				"argv": []string{os.Args[0], "-test.run=^TestHelperProcess$"},
+				"env": map[string]string{
+					"AGFBC_CLI_HELPER":     "write_file",
+					"AGFBC_HELPER_OUT":     outPath,
+					"AGFBC_HELPER_PAYLOAD": `{"ok":true}`,
+				},
+			},
+		},
+	})
+
+	assertUnchanged := func(t *testing.T, path, want string) {
+		t.Helper()
+		data, err := os.ReadFile(path) // #nosec G304 -- test temp path
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != want {
+			t.Errorf("%s = %q, want %q unchanged (run must not start)", path, string(data), want)
+		}
+	}
+
+	t.Run("result-file overlapping out-file via ./ segment", func(t *testing.T) {
+		app, _, _ := newTestApp(nil, dir, nil)
+		code := app.Run(context.Background(), []string{
+			"run", "--config", cfgPath, "--prompt-file", promptPath, "--out-file", outPath,
+			"--result-file", dir + "/./out.json",
+		})
+		if code != ExitUsage {
+			t.Fatalf("exit = %d, want %d (usage)", code, ExitUsage)
+		}
+		assertUnchanged(t, outPath, "OUT-ORIGINAL")
+	})
+
+	t.Run("out-file overlapping prompt-file", func(t *testing.T) {
+		app, _, _ := newTestApp(nil, dir, nil)
+		code := app.Run(context.Background(), []string{
+			"run", "--config", cfgPath, "--prompt-file", promptPath, "--out-file", promptPath,
+		})
+		if code != ExitUsage {
+			t.Fatalf("exit = %d, want %d (usage)", code, ExitUsage)
+		}
+		assertUnchanged(t, promptPath, "PROMPT-ORIGINAL")
+	})
+
+	t.Run("result-file overlapping prompt-file", func(t *testing.T) {
+		app, _, _ := newTestApp(nil, dir, nil)
+		code := app.Run(context.Background(), []string{
+			"run", "--config", cfgPath, "--prompt-file", promptPath, "--out-file", outPath,
+			"--result-file", promptPath,
+		})
+		if code != ExitUsage {
+			t.Fatalf("exit = %d, want %d (usage)", code, ExitUsage)
+		}
+		assertUnchanged(t, promptPath, "PROMPT-ORIGINAL")
+	})
+}
+
+func TestValidatePathOverlapsCanonicalErrors(t *testing.T) {
+	jobs := []config.Job{{PromptFile: "p.txt", OutFile: "o.json"}}
+	orig := canonicalPath
+	t.Cleanup(func() { canonicalPath = orig })
+
+	for _, tc := range []struct {
+		name    string
+		failAt  int
+		result  string
+		wantErr string
+	}{
+		{name: "prompt canonical failure", failAt: 1, wantErr: "prompt_file"},
+		{name: "out canonical failure", failAt: 2, wantErr: "out_file"},
+		{name: "result canonical failure", failAt: 3, result: "r.json", wantErr: "result-file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			canonicalPath = func(p string) (string, error) {
+				calls++
+				if calls == tc.failAt {
+					return "", errors.New("resolve failed")
+				}
+				return orig(p)
+			}
+			err := validatePathOverlaps(jobs, tc.result)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("validatePathOverlaps() err = %v, want substring %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestApplyRunOverridesPreservesExplicitTimeout(t *testing.T) {
+	cfg, err := config.Parse(strings.NewReader(`{
+		"version": 1,
+		"defaults": {"timeout": "10m"},
+		"rungs": [
+			{"name": "inherited", "argv": ["a"]},
+			{"name": "explicit-same-as-default", "argv": ["b"], "timeout": "10m"},
+			{"name": "explicit-other", "argv": ["c"], "timeout": "9m"}
+		]
+	}`))
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+
+	applyRunOverrides(cfg, true, 30*time.Second, false, 0, false, false)
+
+	if cfg.Defaults.Timeout.Duration() != 30*time.Second {
+		t.Errorf("Defaults.Timeout = %v, want 30s", cfg.Defaults.Timeout.Duration())
+	}
+	if got := cfg.Rungs[0].Timeout.Duration(); got != 30*time.Second {
+		t.Errorf("inherited rung timeout = %v, want 30s", got)
+	}
+	if got := cfg.Rungs[1].Timeout.Duration(); got != 10*time.Minute {
+		t.Errorf("explicit 10m rung timeout = %v, want 10m preserved", got)
+	}
+	if got := cfg.Rungs[2].Timeout.Duration(); got != 9*time.Minute {
+		t.Errorf("explicit 9m rung timeout = %v, want 9m preserved", got)
+	}
 }

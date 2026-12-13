@@ -89,6 +89,30 @@ type Rung struct {
 	StdoutRecovery bool              `json:"stdout_recovery"`
 	Env            map[string]string `json:"env,omitempty"`
 	Workdir        string            `json:"workdir,omitempty"`
+
+	timeoutExplicit bool
+}
+
+// TimeoutExplicit reports whether the rung set its own timeout in the
+// source config, as opposed to inheriting defaults.timeout.
+func (r Rung) TimeoutExplicit() bool {
+	return r.timeoutExplicit
+}
+
+// nonNullString decodes a JSON string and rejects JSON null, which Go
+// would otherwise decode into an empty string.
+type nonNullString string
+
+func (s *nonNullString) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		return errors.New("string values must not be null")
+	}
+	var v string
+	if err := json.Unmarshal(b, &v); err != nil {
+		return fmt.Errorf("string value must be a string: %w", err)
+	}
+	*s = nonNullString(v)
+	return nil
 }
 
 type rawConfig struct {
@@ -108,14 +132,14 @@ type rawDefaults struct {
 }
 
 type rawRung struct {
-	Name           string            `json:"name"`
-	Argv           []string          `json:"argv"`
-	Stdin          string            `json:"stdin"`
-	Timeout        *Duration         `json:"timeout"`
-	MaxConcurrency *int              `json:"max_concurrency"`
-	StdoutRecovery *bool             `json:"stdout_recovery"`
-	Env            map[string]string `json:"env"`
-	Workdir        string            `json:"workdir"`
+	Name           string                   `json:"name"`
+	Argv           []nonNullString          `json:"argv"`
+	Stdin          string                   `json:"stdin"`
+	Timeout        *Duration                `json:"timeout"`
+	MaxConcurrency *int                     `json:"max_concurrency"`
+	StdoutRecovery *bool                    `json:"stdout_recovery"`
+	Env            map[string]nonNullString `json:"env"`
+	Workdir        string                   `json:"workdir"`
 }
 
 // ResolvePath determines the config file path using the precedence:
@@ -251,7 +275,7 @@ func normalizeRung(idx int, raw rawRung, defs Defaults, seen map[string]struct{}
 	}
 	seen[name] = struct{}{}
 
-	if len(raw.Argv) == 0 || strings.TrimSpace(raw.Argv[0]) == "" {
+	if len(raw.Argv) == 0 || strings.TrimSpace(string(raw.Argv[0])) == "" {
 		return Rung{}, fmt.Errorf("rungs[%d].argv must be non-empty with a non-empty argv[0]", idx)
 	}
 
@@ -264,6 +288,7 @@ func normalizeRung(idx int, raw rawRung, defs Defaults, seen map[string]struct{}
 	}
 
 	timeout := defs.Timeout
+	timeoutExplicit := raw.Timeout != nil
 	if raw.Timeout != nil {
 		if raw.Timeout.Duration() <= 0 {
 			return Rung{}, fmt.Errorf("rungs[%d].timeout must be > 0", idx)
@@ -291,22 +316,25 @@ func normalizeRung(idx int, raw rawRung, defs Defaults, seen map[string]struct{}
 			if k == "" || strings.Contains(k, "=") {
 				return Rung{}, fmt.Errorf("rungs[%d].env has invalid key %q", idx, k)
 			}
-			envCopy[k] = v
+			envCopy[k] = string(v)
 		}
 	}
 
 	argvCopy := make([]string, len(raw.Argv))
-	copy(argvCopy, raw.Argv)
+	for i, a := range raw.Argv {
+		argvCopy[i] = string(a)
+	}
 
 	return Rung{
-		Name:           name,
-		Argv:           argvCopy,
-		Stdin:          stdin,
-		Timeout:        timeout,
-		MaxConcurrency: maxConc,
-		StdoutRecovery: stdoutRec,
-		Env:            envCopy,
-		Workdir:        raw.Workdir,
+		Name:            name,
+		Argv:            argvCopy,
+		Stdin:           stdin,
+		Timeout:         timeout,
+		timeoutExplicit: timeoutExplicit,
+		MaxConcurrency:  maxConc,
+		StdoutRecovery:  stdoutRec,
+		Env:             envCopy,
+		Workdir:         raw.Workdir,
 	}, nil
 }
 
