@@ -47,8 +47,8 @@ jobs:
       create-new-tag: true
       version-bump: ${{ inputs.version-bump }}
       main-package: .
-      binary-name: agfbc
-      version-variable: github.com/dceoy/agfbc/internal/cli.Version
+      binary-name: afbc
+      version-variable: github.com/dceoy/afbc/internal/cli.Version
       version-check-args: version
     secrets:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

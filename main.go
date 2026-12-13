@@ -1,4 +1,4 @@
-// Command agfbc is a deterministic fallback-chain runner for AI agent CLIs.
+// Command afbc is a deterministic fallback-chain runner for AI agent CLIs.
 package main
 
 import (
@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/dceoy/agfbc/internal/cli"
+	"github.com/dceoy/afbc/internal/cli"
 )
 
 func main() {

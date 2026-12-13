@@ -205,7 +205,7 @@ func nearestExistingDir(dir string) string {
 // conservatively reports case-insensitive, so possible aliases are
 // rejected rather than silently allowed.
 func probeDirCaseInsensitive(dir string) bool {
-	f, err := os.CreateTemp(dir, "AgFbC-PrObE-*")
+	f, err := os.CreateTemp(dir, "AfBc-PrObE-*")
 	if err != nil {
 		return true
 	}
@@ -228,7 +228,7 @@ func probeDirCaseInsensitive(dir string) bool {
 // normalization-insensitive, so possible aliases are rejected rather
 // than silently allowed.
 func probeDirNormalizationInsensitive(dir string) bool {
-	f, err := os.CreateTemp(dir, "AgFbC-PrObE-\u00e9-*")
+	f, err := os.CreateTemp(dir, "AfBc-PrObE-\u00e9-*")
 	if err != nil {
 		return true
 	}
@@ -253,7 +253,7 @@ func probeDirNormalizationInsensitive(dir string) bool {
 // unexpected lookup error) it conservatively reports full folding,
 // so possible aliases are rejected rather than silently allowed.
 func probeDirFullCaseFold(dir string) bool {
-	f, err := os.CreateTemp(dir, "AgFbC-PrObE-\u00df-*")
+	f, err := os.CreateTemp(dir, "AfBc-PrObE-\u00df-*")
 	if err != nil {
 		return true
 	}
