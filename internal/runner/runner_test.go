@@ -444,3 +444,87 @@ func TestRunnerSkipsTruncatedStdoutRecovery(t *testing.T) {
 		t.Errorf("out_file = %q, want %q from winning rung file", string(data), "complete")
 	}
 }
+
+func TestRunnerFinalSymlinkTargetPreserved(t *testing.T) {
+	// latest.json -> archive/previous.json: stale cleanup must remove
+	// only the link, never the archived target, and a successful rung
+	// writes a fresh regular file at the leaf path.
+	setup := func(t *testing.T) (promptPath, outPath, archivePath string) {
+		t.Helper()
+		dir := t.TempDir()
+		promptPath = filepath.Join(dir, "p.txt")
+		if err := os.WriteFile(promptPath, []byte("hi"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		archiveDir := filepath.Join(dir, "archive")
+		if err := os.MkdirAll(archiveDir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		archivePath = filepath.Join(archiveDir, "previous.json")
+		if err := os.WriteFile(archivePath, []byte(`{"k":"archive"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		outPath = filepath.Join(dir, "latest.json")
+		if err := os.Symlink(filepath.Join("archive", "previous.json"), outPath); err != nil {
+			t.Fatal(err)
+		}
+		return promptPath, outPath, archivePath
+	}
+	assertArchiveIntact := func(t *testing.T, archivePath string) {
+		t.Helper()
+		data, err := os.ReadFile(archivePath) // #nosec G304 -- test temp path
+		if err != nil {
+			t.Fatalf("archive target lost: %v", err)
+		}
+		if string(data) != `{"k":"archive"}` {
+			t.Errorf("archive target = %q, want preserved %q", data, `{"k":"archive"}`)
+		}
+	}
+
+	t.Run("failing rung preserves archive and removes only the link", func(t *testing.T) {
+		promptPath, outPath, archivePath := setup(t)
+		cfg := baseConfig(config.Rung{Name: "r1", Argv: []string{"r1", "{out_file}"}})
+		exec := funcExecutor(func(_ context.Context, req proc.Request) proc.Result {
+			return proc.Result{ExitCode: intPtr(1)}
+		})
+		res, err := New(cfg, exec).Run(context.Background(), []config.Job{{PromptFile: promptPath, OutFile: outPath}}, Options{OutputKind: validate.KindJSON})
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+		if res.OK {
+			t.Fatal("expected OK=false for failing rung")
+		}
+		assertArchiveIntact(t, archivePath)
+		if _, err := os.Lstat(outPath); !os.IsNotExist(err) {
+			t.Errorf("stale link still present after cleanup (Lstat err = %v), want removed", err)
+		}
+	})
+
+	t.Run("successful rung writes fresh leaf file and preserves archive", func(t *testing.T) {
+		promptPath, outPath, archivePath := setup(t)
+		cfg := baseConfig(config.Rung{Name: "r1", Argv: []string{"r1", "{out_file}"}})
+		exec := funcExecutor(func(_ context.Context, req proc.Request) proc.Result {
+			_ = os.WriteFile(req.Argv[1], []byte(`{"k":"new"}`), 0o600)
+			return proc.Result{ExitCode: intPtr(0)}
+		})
+		res, err := New(cfg, exec).Run(context.Background(), []config.Job{{PromptFile: promptPath, OutFile: outPath}}, Options{OutputKind: validate.KindJSON})
+		if err != nil || !res.OK {
+			t.Fatalf("Run() = (%+v, %v), want OK", res, err)
+		}
+		assertArchiveIntact(t, archivePath)
+		info, err := os.Lstat(outPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			t.Error("out_file leaf is still a symlink after successful rung, want regular file")
+		}
+		data, err := os.ReadFile(outPath) // #nosec G304 -- test temp path
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != `{"k":"new"}` {
+			t.Errorf("out_file = %q, want fresh %q", data, `{"k":"new"}`)
+		}
+	})
+}

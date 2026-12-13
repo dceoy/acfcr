@@ -10,9 +10,14 @@ import (
 )
 
 // Injectable filesystem hooks for deterministic 100% error-path testing.
+// canonicalPath resolves the output's parent in traversal order but
+// retains the leaf, so stale cleanup, validation, stdout recovery, and
+// the {out_file} handed to a rung act on the leaf directory entry
+// itself — a final output symlink's target is never deleted or
+// replaced (see config.CanonicalParentPath).
 var (
 	mkTempDir       = os.MkdirTemp
-	canonicalPath   = config.CanonicalPath
+	canonicalPath   = config.CanonicalParentPath
 	writePromptFile = os.WriteFile
 	removeOutFile   = os.Remove
 )

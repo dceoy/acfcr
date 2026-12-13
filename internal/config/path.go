@@ -10,11 +10,12 @@ import (
 
 // Injectable filesystem hooks for deterministic 100% error-path testing.
 var (
-	getwd              = os.Getwd
-	lstatPath          = os.Lstat
-	readlinkPath       = os.Readlink
-	statPath           = os.Stat
-	dirCaseInsensitive = probeDirCaseInsensitive
+	getwd                       = os.Getwd
+	lstatPath                   = os.Lstat
+	readlinkPath                = os.Readlink
+	statPath                    = os.Stat
+	dirCaseInsensitive          = probeDirCaseInsensitive
+	dirNormalizationInsensitive = probeDirNormalizationInsensitive
 )
 
 var errTooManySymlinks = errors.New("too many levels of symbolic links")
@@ -22,14 +23,32 @@ var errTooManySymlinks = errors.New("too many levels of symbolic links")
 const maxSymlinkExpansions = 40
 
 // CanonicalPath returns the absolute form of path with every existing
-// symlink component resolved in traversal order. Unlike filepath.Abs
-// (and filepath.Clean), ".." and "." components are applied only after
-// the preceding components have been resolved, mirroring how the OS
-// resolves the literal path passed to open/remove/rename. Components
-// that do not exist yet are appended lexically, so a not-yet-created
-// output under a symlinked directory still canonicalizes to the real
-// directory entry, and a ".." after a missing component simply pops it.
+// symlink component resolved in traversal order, including a final
+// symlink component. It is the comparison form used by CollisionKey.
 func CanonicalPath(path string) (string, error) {
+	return canonicalPath(path, true)
+}
+
+// CanonicalParentPath returns the absolute form of path with every
+// existing symlink component resolved in traversal order except a
+// final leaf component, which is retained verbatim. It is the
+// operational form used for paths the runner deletes, writes, or
+// validates: removing or replacing the returned path acts on the leaf
+// directory entry itself, never on the target of a final symlink,
+// while a symlinked parent still resolves to the real directory (and
+// a symlink-then-".." parent still resolves in traversal order).
+// Unlike filepath.Abs (and filepath.Clean), ".." and "." components
+// are applied only after the preceding components have been resolved,
+// mirroring how the OS resolves the literal path passed to
+// open/remove/rename. Components that do not exist yet are appended
+// lexically, so a not-yet-created output under a symlinked directory
+// still canonicalizes to the real directory entry, and a ".." after a
+// missing component simply pops it.
+func CanonicalParentPath(path string) (string, error) {
+	return canonicalPath(path, false)
+}
+
+func canonicalPath(path string, resolveLeaf bool) (string, error) {
 	if !filepath.IsAbs(path) {
 		cwd, err := getwd()
 		if err != nil {
@@ -49,6 +68,14 @@ func CanonicalPath(path string) (string, error) {
 		case "..":
 			current = filepath.Dir(current)
 		default:
+			if !resolveLeaf && !hasTraversalComponent(queue) {
+				// Final leaf: retain it verbatim so deletion and
+				// atomic replacement act on this directory entry,
+				// not on a final symlink's target. Only "" and "."
+				// components remain, so no ".." can pop the leaf.
+				current = filepath.Join(current, comp)
+				continue
+			}
 			candidate := filepath.Join(current, comp)
 			info, err := lstatPath(candidate)
 			if err != nil || info.Mode()&os.ModeSymlink == 0 {
@@ -72,12 +99,29 @@ func CanonicalPath(path string) (string, error) {
 	return current, nil
 }
 
+// hasTraversalComponent reports whether queue still holds a component
+// that traverses somewhere: a real name or "..". Empty and "." remain
+// idly at the current directory.
+func hasTraversalComponent(queue []string) bool {
+	for _, comp := range queue {
+		if comp != "" && comp != "." {
+			return true
+		}
+	}
+	return false
+}
+
 // CollisionKey returns a comparison key for path under which every
 // alias of the same directory entry collides: the device/inode
-// identity for an existing file (so hard links collide), otherwise
-// the canonical path, case folded when the destination directory
-// sits on a case-insensitive volume (distinct modes get distinct
-// suffixes so paths on different volumes never falsely collide).
+// identity for an existing file (so hard links, final symlinks, and
+// case- or normalization-variant spellings of an existing entry all
+// collide through the filesystem's own lookup), otherwise the
+// canonical path folded by the destination directory's own rules —
+// case folded on case-insensitive volumes and Unicode-decomposed on
+// normalization-insensitive volumes (distinct mode pairs get distinct
+// suffixes so paths judged under different rules never falsely
+// collide). Folding covers every component, not only the leaf, so
+// absent intermediate spellings collide too.
 func CollisionKey(path string) (string, error) {
 	canon, err := CanonicalPath(path)
 	if err != nil {
@@ -86,10 +130,17 @@ func CollisionKey(path string) (string, error) {
 	if id, ok := fileIdentityOf(canon); ok {
 		return "\x00file\x00" + id, nil
 	}
-	if dirCaseInsensitive(nearestExistingDir(filepath.Dir(canon))) {
-		return strings.ToLower(canon) + "\x00casefold", nil
+	dir := nearestExistingDir(filepath.Dir(canon))
+	normalizationInsensitive := dirNormalizationInsensitive(dir)
+	caseInsensitive := dirCaseInsensitive(dir)
+	folded := canon
+	if normalizationInsensitive {
+		folded = decomposeFold(folded)
 	}
-	return canon + "\x00exact", nil
+	if caseInsensitive {
+		folded = strings.ToLower(folded)
+	}
+	return fmt.Sprintf("%s\x00ci=%t\x00ni=%t", folded, caseInsensitive, normalizationInsensitive), nil
 }
 
 // nearestExistingDir walks up from dir to the nearest ancestor that
@@ -126,5 +177,29 @@ func probeDirCaseInsensitive(dir string) bool {
 	// Found under a different case (nil error) or an inconclusive
 	// error both count as case-insensitive; only a clean not-exist
 	// proves the volume is case-sensitive.
+	return statErr == nil || !errors.Is(statErr, os.ErrNotExist)
+}
+
+// probeDirNormalizationInsensitive reports whether dir's volume
+// resolves file names normalization-insensitively (as APFS does in
+// both case modes), by creating a probe file whose name holds a
+// composed character and looking it up under the decomposed spelling.
+// When probing is impossible (directory missing, creation denied,
+// unexpected lookup error) it conservatively reports
+// normalization-insensitive, so possible aliases are rejected rather
+// than silently allowed.
+func probeDirNormalizationInsensitive(dir string) bool {
+	f, err := os.CreateTemp(dir, "AgFbC-PrObE-\u00e9-*")
+	if err != nil {
+		return true
+	}
+	name := f.Name()
+	defer func() { _ = os.Remove(name) }()
+	_ = f.Close()
+	lookup := strings.Replace(filepath.Base(name), "\u00e9", "e\u0301", 1)
+	_, statErr := os.Stat(filepath.Join(filepath.Dir(name), lookup))
+	// Found under the decomposed spelling (nil error) or an
+	// inconclusive error both count as normalization-insensitive;
+	// only a clean not-exist proves the volume distinguishes them.
 	return statErr == nil || !errors.Is(statErr, os.ErrNotExist)
 }

@@ -32,6 +32,9 @@ func RecoverFromStdout(stdout []byte, outPath, kind string, requiredKeys []strin
 
 // WriteFileAtomic creates parent directories as needed and atomically writes
 // data to path with 0600 permissions via a sibling temporary file and rename.
+// The rename replaces the leaf directory entry itself: when path is a
+// symlink, the link is replaced and its target is preserved, and when
+// path is a hard link, only this entry is replaced.
 func WriteFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o750); err != nil {

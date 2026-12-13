@@ -144,8 +144,9 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 // out_file) that alias a prompt_file, a protected input file (the chain
 // config or the jobs file), or each other, before any rung runs and
 // stale-output cleanup can delete an input. Aliasing covers symlinked
-// parents and symlink-then-".." traversal, case-insensitive volumes,
-// and hard links, via config.CollisionKey.
+// parents and symlink-then-".." traversal, case-insensitive and
+// normalization-insensitive volumes (for absent names too), and hard
+// links, via config.CollisionKey.
 func validatePathOverlaps(jobs []config.Job, resultFile string, protectedPaths []string) error {
 	protected := make(map[string]struct{}, len(jobs)+len(protectedPaths))
 	outs := make(map[string]int, len(jobs))

@@ -122,6 +122,75 @@ func TestCanonicalPathSymlinkTraversalDotDot(t *testing.T) {
 	}
 }
 
+func TestCanonicalParentPathRetainsLeaf(t *testing.T) {
+	root, realDir, subDir, prompt := setupSymlinkTree(t)
+	sep := string(filepath.Separator)
+
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		{
+			name: "final file symlink retained",
+			path: filepath.Join(root, "fileLink"),
+			want: filepath.Join(root, "fileLink"),
+		},
+		{
+			name: "dangling file symlink retained",
+			path: filepath.Join(root, "dangling"),
+			want: filepath.Join(root, "dangling"),
+		},
+		{
+			name: "final symlink with trailing dot retained",
+			path: filepath.Join(root, "fileLink") + sep + ".",
+			want: filepath.Join(root, "fileLink"),
+		},
+		{
+			name: "missing leaf under symlinked dir",
+			path: filepath.Join(root, "linkRel", "out.json"),
+			want: filepath.Join(subDir, "out.json"),
+		},
+		{
+			name: "symlink then dotdot parent before leaf",
+			path: root + sep + "linkRel" + sep + ".." + sep + "prompt.txt",
+			want: prompt,
+		},
+		{
+			name: "traversal through file symlink then dotdot",
+			path: filepath.Join(root, "fileLink") + sep + ".." + sep + "other.txt",
+			want: filepath.Join(realDir, "other.txt"),
+		},
+		{
+			name: "regular file leaf",
+			path: prompt,
+			want: prompt,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := CanonicalParentPath(tt.path)
+			if err != nil {
+				t.Fatalf("CanonicalParentPath(%q) error = %v", tt.path, err)
+			}
+			if got != tt.want {
+				t.Errorf("CanonicalParentPath(%q) = %q, want %q", tt.path, got, tt.want)
+			}
+		})
+	}
+
+	t.Run("relative final symlink retained", func(t *testing.T) {
+		t.Chdir(root)
+		got, err := CanonicalParentPath("fileLink")
+		if err != nil {
+			t.Fatalf("CanonicalParentPath(relative) error = %v", err)
+		}
+		if want := filepath.Join(root, "fileLink"); got != want {
+			t.Errorf("CanonicalParentPath(fileLink) = %q, want %q", got, want)
+		}
+	})
+}
+
 func TestCanonicalPathRelativeAndErrors(t *testing.T) {
 	root, _, _, prompt := setupSymlinkTree(t)
 	sep := string(filepath.Separator)
@@ -224,6 +293,101 @@ func TestCollisionKeyCaseSensitivity(t *testing.T) {
 	dirCaseInsensitive = origProbe
 }
 
+func TestCollisionKeyUnicodeNormalization(t *testing.T) {
+	dir := t.TempDir()
+	prompt := filepath.Join(dir, "p.txt")
+	if err := os.WriteFile(prompt, []byte("prompt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	origCase := dirCaseInsensitive
+	origNorm := dirNormalizationInsensitive
+	t.Cleanup(func() {
+		dirCaseInsensitive = origCase
+		dirNormalizationInsensitive = origNorm
+	})
+	setModes := func(caseInsensitive, normalizationInsensitive bool) {
+		dirCaseInsensitive = func(string) bool { return caseInsensitive }
+		dirNormalizationInsensitive = func(string) bool { return normalizationInsensitive }
+	}
+	keysCollide := func(a, b string) bool {
+		t.Helper()
+		keyA, err := CollisionKey(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keyB, err := CollisionKey(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keyA == keyB
+	}
+
+	composed := filepath.Join(dir, "caf\u00e9.json")
+	decomposed := filepath.Join(dir, "cafe\u0301.json")
+
+	t.Run("normalization-insensitive volume folds composed and decomposed", func(t *testing.T) {
+		setModes(false, true)
+		if !keysCollide(composed, decomposed) {
+			t.Error("composed and decomposed absent names do not collide on normalization-insensitive volume")
+		}
+		jobs := []Job{
+			{PromptFile: prompt, OutFile: composed},
+			{PromptFile: prompt, OutFile: decomposed},
+		}
+		if err := ValidateJobs(jobs); err == nil || !strings.Contains(err.Error(), "duplicates") {
+			t.Errorf("ValidateJobs(unicode pair) err = %v, want duplicates error", err)
+		}
+	})
+
+	t.Run("normalization-sensitive volume keeps names distinct", func(t *testing.T) {
+		setModes(false, false)
+		if keysCollide(composed, decomposed) {
+			t.Error("composed and decomposed absent names collide on normalization-sensitive volume")
+		}
+		jobs := []Job{
+			{PromptFile: prompt, OutFile: composed},
+			{PromptFile: prompt, OutFile: decomposed},
+		}
+		if err := ValidateJobs(jobs); err != nil {
+			t.Errorf("ValidateJobs(unicode pair, sensitive) err = %v, want nil", err)
+		}
+	})
+
+	t.Run("case-insensitive only volume folds case but not normalization", func(t *testing.T) {
+		setModes(true, false)
+		if keysCollide(composed, decomposed) {
+			t.Error("composed and decomposed names collide without normalization folding")
+		}
+		if !keysCollide(filepath.Join(dir, "caf\u00e9.json"), filepath.Join(dir, "CAF\u00c9.json")) {
+			t.Error("case variants do not collide on case-insensitive volume")
+		}
+	})
+
+	t.Run("case and normalization insensitive volume folds both", func(t *testing.T) {
+		setModes(true, true)
+		if !keysCollide(filepath.Join(dir, "CAF\u00c9.json"), decomposed) {
+			t.Error("upper composed and lower decomposed names do not collide")
+		}
+	})
+
+	t.Run("absent intermediate component folds", func(t *testing.T) {
+		setModes(false, true)
+		a := filepath.Join(dir, "caf\u00e9", "out.json")
+		b := filepath.Join(dir, "cafe\u0301", "out.json")
+		if !keysCollide(a, b) {
+			t.Error("absent intermediate normalization variants do not collide")
+		}
+	})
+
+	t.Run("hangul syllable and jamo spellings fold", func(t *testing.T) {
+		setModes(false, true)
+		if !keysCollide(filepath.Join(dir, "\uac00.json"), filepath.Join(dir, "\u1100\u1161.json")) {
+			t.Error("hangul syllable and jamo absent names do not collide")
+		}
+	})
+}
+
 func TestCollisionKeyHardLink(t *testing.T) {
 	dir := t.TempDir()
 	orig := filepath.Join(dir, "orig.txt")
@@ -300,10 +464,16 @@ func TestCollisionKeyMissingDirsAndProbeFallbacks(t *testing.T) {
 	if !probeDirCaseInsensitive(regular) {
 		t.Error("probeDirCaseInsensitive(regular file) = false, want conservative true")
 	}
-	// Real probe against a real directory runs the lookup path; the
-	// result is volume-dependent, so only assert it returns and
-	// cleans up after itself.
+	// Same conservative fallback for the normalization probe, whose
+	// probe file cannot be created inside a regular file.
+	if !probeDirNormalizationInsensitive(regular) {
+		t.Error("probeDirNormalizationInsensitive(regular file) = false, want conservative true")
+	}
+	// Real probes against a real directory run the lookup paths; the
+	// results are volume-dependent, so only assert they return and
+	// clean up after themselves.
 	_ = probeDirCaseInsensitive(dir)
+	_ = probeDirNormalizationInsensitive(dir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
