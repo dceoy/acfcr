@@ -168,6 +168,11 @@ func TestRunnerFallbackReasonsAndNoLeak(t *testing.T) {
 
 func TestRunnerTimeoutAdoptedAndFileSuccess(t *testing.T) {
 	dir := t.TempDir()
+	// {out_file} is canonicalized by the runner, so resolve temp-dir
+	// prefixes such as macOS /var -> /private/var before comparing.
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
 	p1 := filepath.Join(dir, "p1.txt")
 	p2 := filepath.Join(dir, "p2.txt")
 	o1 := filepath.Join(dir, "o1.json")
