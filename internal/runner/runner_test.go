@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dceoy/agfbc/internal/config"
-	"github.com/dceoy/agfbc/internal/proc"
-	"github.com/dceoy/agfbc/internal/validate"
+	"github.com/dceoy/acfcr/internal/config"
+	"github.com/dceoy/acfcr/internal/proc"
+	"github.com/dceoy/acfcr/internal/validate"
 )
 
 type funcExecutor func(ctx context.Context, req proc.Request) proc.Result
@@ -78,11 +78,11 @@ func TestRunnerFallbackReasonsAndNoLeak(t *testing.T) {
 			if !strings.Contains(req.Argv[1], "literal {out_file} ~/keep") {
 				t.Errorf("prompt placeholder was double-substituted or tilde-expanded: %q", req.Argv[1])
 			}
-			if !strings.Contains(req.Argv[1], "[agfbc output contract]") {
+			if !strings.Contains(req.Argv[1], "[acfcr output contract]") {
 				t.Errorf("missing output-contract footer in prompt: %q", req.Argv[1])
 			}
 			seenPromptFile = req.Argv[2]
-			if !strings.HasPrefix(req.Argv[4], "agfbc-") {
+			if !strings.HasPrefix(req.Argv[4], "acfcr-") {
 				t.Errorf("unexpected session_id: %q", req.Argv[4])
 			}
 			return proc.Result{SpawnErr: errors.New("not found"), Duration: 5 * time.Millisecond}

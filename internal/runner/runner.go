@@ -9,9 +9,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/dceoy/agfbc/internal/config"
-	"github.com/dceoy/agfbc/internal/proc"
-	"github.com/dceoy/agfbc/internal/validate"
+	"github.com/dceoy/acfcr/internal/config"
+	"github.com/dceoy/acfcr/internal/proc"
+	"github.com/dceoy/acfcr/internal/validate"
 )
 
 // Options configures output validation for a chain run.
@@ -138,7 +138,7 @@ func (r *Runner) runAttempt(
 		return Attempt{Rung: rung.Name}, fmt.Errorf("remove stale out_file %q: %w", pj.origOutFile, err)
 	}
 
-	sessionID := fmt.Sprintf("agfbc-%s-%d", runID, jobIdx)
+	sessionID := fmt.Sprintf("acfcr-%s-%d", runID, jobIdx)
 	req := proc.Request{
 		Argv:           expandArgv(rung.Argv, pj.promptText, pj.promptFile, pj.absOutFile, sessionID),
 		Env:            rung.Env,

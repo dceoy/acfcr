@@ -1,4 +1,4 @@
-// Command agfbc is a deterministic fallback-chain runner for AI agent CLIs.
+// Command acfcr is a deterministic fallback-chain runner for AI agent CLIs.
 package main
 
 import (
@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/dceoy/agfbc/internal/cli"
+	"github.com/dceoy/acfcr/internal/cli"
 )
 
 func main() {

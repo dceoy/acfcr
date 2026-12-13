@@ -13,20 +13,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dceoy/agfbc/internal/config"
-	"github.com/dceoy/agfbc/internal/proc"
-	"github.com/dceoy/agfbc/internal/runner"
+	"github.com/dceoy/acfcr/internal/config"
+	"github.com/dceoy/acfcr/internal/proc"
+	"github.com/dceoy/acfcr/internal/runner"
 )
 
 func TestHelperProcess(t *testing.T) {
-	mode := os.Getenv("AGFBC_CLI_HELPER")
+	mode := os.Getenv("ACFCR_CLI_HELPER")
 	if mode == "" {
 		return
 	}
 	switch mode {
 	case "write_file":
-		outPath := os.Getenv("AGFBC_HELPER_OUT")
-		payload := os.Getenv("AGFBC_HELPER_PAYLOAD")
+		outPath := os.Getenv("ACFCR_HELPER_OUT")
+		payload := os.Getenv("ACFCR_HELPER_PAYLOAD")
 		if err := os.WriteFile(outPath, []byte(payload), 0o600); err != nil {
 			os.Exit(2)
 		}
@@ -36,8 +36,8 @@ func TestHelperProcess(t *testing.T) {
 		if err != nil {
 			os.Exit(2)
 		}
-		outPath := os.Getenv("AGFBC_HELPER_OUT")
-		payload := fmt.Sprintf(`{"bytes":%d,"secret":"%s"}`, len(data), os.Getenv("AGFBC_HELPER_SECRET"))
+		outPath := os.Getenv("ACFCR_HELPER_OUT")
+		payload := fmt.Sprintf(`{"bytes":%d,"secret":"%s"}`, len(data), os.Getenv("ACFCR_HELPER_SECRET"))
 		if err := os.WriteFile(outPath, []byte(payload), 0o600); err != nil {
 			os.Exit(3)
 		}
@@ -49,16 +49,16 @@ func TestHelperProcess(t *testing.T) {
 		if err != nil {
 			os.Exit(2)
 		}
-		payload := fmt.Sprintf(`{"bytes":%d,"has_footer":%t}`, len(data), strings.Contains(string(data), "[agfbc output contract]"))
+		payload := fmt.Sprintf(`{"bytes":%d,"has_footer":%t}`, len(data), strings.Contains(string(data), "[acfcr output contract]"))
 		if err := os.WriteFile(outPath, []byte(payload), 0o600); err != nil {
 			os.Exit(3)
 		}
 		os.Exit(0)
 	case "reply_stdout":
-		_, _ = fmt.Fprint(os.Stdout, os.Getenv("AGFBC_HELPER_PAYLOAD"))
+		_, _ = fmt.Fprint(os.Stdout, os.Getenv("ACFCR_HELPER_PAYLOAD"))
 		os.Exit(0)
 	case "fail":
-		_, _ = fmt.Fprint(os.Stderr, os.Getenv("AGFBC_HELPER_STDERR"))
+		_, _ = fmt.Fprint(os.Stderr, os.Getenv("ACFCR_HELPER_STDERR"))
 		os.Exit(1)
 	default:
 		os.Exit(99)
@@ -111,7 +111,7 @@ func TestTopLevelCommands(t *testing.T) {
 			name:       "unknown command",
 			args:       []string{"bogus"},
 			wantCode:   ExitUsage,
-			wantStderr: "agfbc: unknown command \"bogus\"\n\n" + usage,
+			wantStderr: "acfcr: unknown command \"bogus\"\n\n" + usage,
 		},
 	}
 	for _, tt := range tests {
@@ -138,8 +138,8 @@ func TestNew(t *testing.T) {
 	if app.NewExecutor() == nil {
 		t.Fatal("NewExecutor() returned nil")
 	}
-	if !strings.HasPrefix(usage, "agfbc - ") {
-		t.Errorf("usage = %q, want agfbc banner", usage)
+	if !strings.HasPrefix(usage, "acfcr - ") {
+		t.Errorf("usage = %q, want acfcr banner", usage)
 	}
 }
 
@@ -192,7 +192,7 @@ func TestValidateAndDumpConfig(t *testing.T) {
 	})
 
 	t.Run("dump-config ok and errors", func(t *testing.T) {
-		app, stdout, _ := newTestApp(map[string]string{"AGFBC_CONFIG": cfgPath}, dir, nil)
+		app, stdout, _ := newTestApp(map[string]string{"ACFCR_CONFIG": cfgPath}, dir, nil)
 		if code := app.Run(context.Background(), []string{"dump-config"}); code != ExitOK {
 			t.Fatalf("dump-config exit = %d, want 0", code)
 		}
@@ -255,16 +255,16 @@ func TestRunEndToEnd(t *testing.T) {
 				"name": "fail-rung",
 				"argv": []string{os.Args[0], "-test.run=^TestHelperProcess$"},
 				"env": map[string]string{
-					"AGFBC_CLI_HELPER":    "fail",
-					"AGFBC_HELPER_STDERR": stderrSentinel,
+					"ACFCR_CLI_HELPER":    "fail",
+					"ACFCR_HELPER_STDERR": stderrSentinel,
 				},
 			},
 			{
 				"name": "stdout-rung",
 				"argv": []string{os.Args[0], "-test.run=^TestHelperProcess$"},
 				"env": map[string]string{
-					"AGFBC_CLI_HELPER":     "reply_stdout",
-					"AGFBC_HELPER_PAYLOAD": `{"answer":"` + outputSentinel + `"}`,
+					"ACFCR_CLI_HELPER":     "reply_stdout",
+					"ACFCR_HELPER_PAYLOAD": `{"answer":"` + outputSentinel + `"}`,
 				},
 			},
 		},
@@ -333,7 +333,7 @@ func TestRunEndToEnd(t *testing.T) {
 					"name":  "prompt-file-rung",
 					"argv":  []string{os.Args[0], "-test.run=^TestHelperProcess$", "{prompt_file}", "{out_file}"},
 					"stdin": "none",
-					"env":   map[string]string{"AGFBC_CLI_HELPER": "prompt_file_check"},
+					"env":   map[string]string{"ACFCR_CLI_HELPER": "prompt_file_check"},
 				},
 			},
 		})
@@ -368,9 +368,9 @@ func TestRunEndToEnd(t *testing.T) {
 					"argv":  []string{os.Args[0], "-test.run=^TestHelperProcess$"},
 					"stdin": "prompt",
 					"env": map[string]string{
-						"AGFBC_CLI_HELPER":    "stdin_check",
-						"AGFBC_HELPER_OUT":    stdinOut,
-						"AGFBC_HELPER_SECRET": outputSentinel,
+						"ACFCR_CLI_HELPER":    "stdin_check",
+						"ACFCR_HELPER_OUT":    stdinOut,
+						"ACFCR_HELPER_SECRET": outputSentinel,
 					},
 				},
 			},
@@ -399,7 +399,7 @@ func TestRunEndToEnd(t *testing.T) {
 				{
 					"name": "always-fail",
 					"argv": []string{os.Args[0], "-test.run=^TestHelperProcess$"},
-					"env":  map[string]string{"AGFBC_CLI_HELPER": "fail"},
+					"env":  map[string]string{"ACFCR_CLI_HELPER": "fail"},
 				},
 			},
 		})
@@ -432,9 +432,9 @@ func TestRunErrors(t *testing.T) {
 				"name": "r1",
 				"argv": []string{os.Args[0], "-test.run=^TestHelperProcess$"},
 				"env": map[string]string{
-					"AGFBC_CLI_HELPER":     "write_file",
-					"AGFBC_HELPER_OUT":     outPath,
-					"AGFBC_HELPER_PAYLOAD": `{"ok":true}`,
+					"ACFCR_CLI_HELPER":     "write_file",
+					"ACFCR_HELPER_OUT":     outPath,
+					"ACFCR_HELPER_PAYLOAD": `{"ok":true}`,
 				},
 			},
 		},
@@ -520,9 +520,9 @@ func TestRunPathOverlaps(t *testing.T) {
 				"name": "r1",
 				"argv": []string{os.Args[0], "-test.run=^TestHelperProcess$"},
 				"env": map[string]string{
-					"AGFBC_CLI_HELPER":     "write_file",
-					"AGFBC_HELPER_OUT":     outPath,
-					"AGFBC_HELPER_PAYLOAD": `{"ok":true}`,
+					"ACFCR_CLI_HELPER":     "write_file",
+					"ACFCR_HELPER_OUT":     outPath,
+					"ACFCR_HELPER_PAYLOAD": `{"ok":true}`,
 				},
 			},
 		},

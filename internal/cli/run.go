@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dceoy/agfbc/internal/config"
-	"github.com/dceoy/agfbc/internal/runner"
-	"github.com/dceoy/agfbc/internal/validate"
+	"github.com/dceoy/acfcr/internal/config"
+	"github.com/dceoy/acfcr/internal/runner"
+	"github.com/dceoy/acfcr/internal/validate"
 )
 
 // collisionKey is injectable in tests to cover path-resolution failures.
@@ -55,7 +55,7 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 		return ExitUsage
 	}
 	if fs.NArg() > 0 {
-		_, _ = fmt.Fprintf(a.Stderr, "agfbc run: unexpected positional arguments: %v\n", fs.Args())
+		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: unexpected positional arguments: %v\n", fs.Args())
 		return ExitUsage
 	}
 
@@ -63,38 +63,38 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 
 	if outputKind != validate.KindJSON && outputKind != validate.KindText {
-		_, _ = fmt.Fprintf(a.Stderr, "agfbc run: --output-kind must be %q or %q, got %q\n", validate.KindJSON, validate.KindText, outputKind)
+		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: --output-kind must be %q or %q, got %q\n", validate.KindJSON, validate.KindText, outputKind)
 		return ExitUsage
 	}
 
 	requiredKeys := parseRequiredKeys(requiredKeysRaw)
 	if len(requiredKeys) > 0 && outputKind == validate.KindText {
-		_, _ = fmt.Fprintln(a.Stderr, "agfbc run: --required-keys cannot be used with --output-kind=text")
+		_, _ = fmt.Fprintln(a.Stderr, "acfcr run: --required-keys cannot be used with --output-kind=text")
 		return ExitUsage
 	}
 	if visited["timeout"] && timeout <= 0 {
-		_, _ = fmt.Fprintln(a.Stderr, "agfbc run: --timeout must be > 0")
+		_, _ = fmt.Fprintln(a.Stderr, "acfcr run: --timeout must be > 0")
 		return ExitUsage
 	}
 	if visited["max-concurrency"] && maxConcurrency < 0 {
-		_, _ = fmt.Fprintln(a.Stderr, "agfbc run: --max-concurrency must be >= 0")
+		_, _ = fmt.Fprintln(a.Stderr, "acfcr run: --max-concurrency must be >= 0")
 		return ExitUsage
 	}
 
 	jobs, err := resolveJobs(jobsFile, promptFile, outFile)
 	if err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "agfbc run: %v\n", err)
+		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
 		return ExitUsage
 	}
 
 	cfg, resolvedConfigPath, err := a.loadConfig(configPath)
 	if err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "agfbc run: %v\n", err)
+		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
 		return ExitUsage
 	}
 
 	if err := config.ValidateJobs(jobs); err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "agfbc run: %v\n", err)
+		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
 		return ExitUsage
 	}
 
@@ -103,7 +103,7 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 		protectedPaths = append(protectedPaths, jobsFile)
 	}
 	if err := validatePathOverlaps(jobs, resultFile, protectedPaths); err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "agfbc run: %v\n", err)
+		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
 		return ExitUsage
 	}
 
@@ -114,7 +114,7 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 		RequiredKeys: requiredKeys,
 	})
 	if err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "agfbc run: %v\n", err)
+		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
 		return ExitError
 	}
 
@@ -124,12 +124,12 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 	_ = enc.Encode(res)
 
 	if _, err := a.Stdout.Write(buf.Bytes()); err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "agfbc run: write stdout: %v\n", err)
+		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: write stdout: %v\n", err)
 		return ExitError
 	}
 	if resultFile != "" {
 		if err := validate.WriteFileAtomic(resultFile, buf.Bytes()); err != nil {
-			_, _ = fmt.Fprintf(a.Stderr, "agfbc run: write result file %q: %v\n", resultFile, err)
+			_, _ = fmt.Fprintf(a.Stderr, "acfcr run: write result file %q: %v\n", resultFile, err)
 			return ExitError
 		}
 	}

@@ -10,7 +10,7 @@ Guidance for coding agents working on this repository.
 - `internal/validate/` – output file validation (`json`/`text`/required keys) & stdout recovery.
 - `internal/proc/` – process-group subprocess execution, timeout, `SIGTERM`->`SIGKILL`, bounded capture.
 - `internal/runner/` – prompt augmentation, rung-major parallel fan-out, result types.
-- `internal/cli/` – the `agfbc` CLI subcommands (`run`, `validate`, `dump-config`, `version`, `help`).
+- `internal/cli/` – the `acfcr` CLI subcommands (`run`, `validate`, `dump-config`, `version`, `help`).
 - `.agents/skills/` – agent skills (`local-qa`); `.claude/skills` is a symlink to it.
 - `.github/workflows/` – CI built on the shared `dceoy/gha-for-devops` reusable workflows.
 
