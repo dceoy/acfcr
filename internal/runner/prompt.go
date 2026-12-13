@@ -1,0 +1,68 @@
+package runner
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/dceoy/agfbc/internal/config"
+)
+
+// Injectable filesystem hooks for deterministic 100% error-path testing.
+var (
+	mkTempDir       = os.MkdirTemp
+	filepathAbs     = filepath.Abs
+	writePromptFile = os.WriteFile
+)
+
+type preparedJob struct {
+	origOutFile string
+	absOutFile  string
+	promptText  string
+	promptFile  string
+}
+
+func formatFooter(template, absOutFile string) string {
+	if template != "" {
+		return "\n\n" + strings.ReplaceAll(template, "{out_file}", absOutFile)
+	}
+	return "\n\n---\n[agfbc output contract] Write the final result directly to this file, not only as reply text:\n" + absOutFile + "\n"
+}
+
+func preparePrompts(jobs []config.Job, footerEnabled bool, footerTemplate string) (string, []preparedJob, error) {
+	tmpDir, err := mkTempDir("", "agfbc-*")
+	if err != nil {
+		return "", nil, fmt.Errorf("create temp prompt directory: %w", err)
+	}
+
+	prepared := make([]preparedJob, 0, len(jobs))
+	for i, job := range jobs {
+		absOut, err := filepathAbs(job.OutFile)
+		if err != nil {
+			_ = os.RemoveAll(tmpDir)
+			return "", nil, fmt.Errorf("resolve out_file %q: %w", job.OutFile, err)
+		}
+		raw, err := os.ReadFile(job.PromptFile) // #nosec G304 -- prompt file path is explicitly supplied by the user
+		if err != nil {
+			_ = os.RemoveAll(tmpDir)
+			return "", nil, fmt.Errorf("read prompt_file %q: %w", job.PromptFile, err)
+		}
+		text := string(raw)
+		if footerEnabled {
+			text += formatFooter(footerTemplate, absOut)
+		}
+		tmpPrompt := filepath.Join(tmpDir, fmt.Sprintf("prompt-%d.txt", i))
+		if err := writePromptFile(tmpPrompt, []byte(text), 0o600); err != nil {
+			_ = os.RemoveAll(tmpDir)
+			return "", nil, fmt.Errorf("write augmented prompt: %w", err)
+		}
+		prepared = append(prepared, preparedJob{
+			origOutFile: job.OutFile,
+			absOutFile:  absOut,
+			promptText:  text,
+			promptFile:  tmpPrompt,
+		})
+	}
+	return tmpDir, prepared, nil
+}
