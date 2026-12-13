@@ -65,6 +65,7 @@ func (ExecExecutor) Run(ctx context.Context, req Request) Result {
 		}
 	}
 
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.Command(req.Argv[0], req.Argv[1:]...) // #nosec G204 -- rung argv is explicitly configured by the user
 	configureCmd(cmd)
 	cmd.Dir = req.Workdir

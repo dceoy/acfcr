@@ -79,11 +79,11 @@ it atomically to `--result-file` with `0600` permissions) containing `ok`,
 `exit_code`, optional `signal`, `duration_ms`, optional `stderr_bytes`,
 `reason`, and `via` on successes).
 
-| Exit Code | Meaning |
-| --- | --- |
-| `0` | Command succeeded (`run`: all jobs succeeded). |
-| `1` | `run`: one or more jobs exhausted all rungs, run was canceled, or runtime I/O error. |
-| `2` | Invalid flags/arguments, missing/invalid config, or invalid job inputs. |
+| Exit Code | Meaning                                                                              |
+| --------- | ------------------------------------------------------------------------------------ |
+| `0`       | Command succeeded (`run`: all jobs succeeded).                                       |
+| `1`       | `run`: one or more jobs exhausted all rungs, run was canceled, or runtime I/O error. |
+| `2`       | Invalid flags/arguments, missing/invalid config, or invalid job inputs.              |
 
 ## License
 
