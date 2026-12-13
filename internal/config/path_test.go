@@ -302,13 +302,19 @@ func TestCollisionKeyUnicodeNormalization(t *testing.T) {
 
 	origCase := dirCaseInsensitive
 	origNorm := dirNormalizationInsensitive
+	origFull := dirFullCaseFold
 	t.Cleanup(func() {
 		dirCaseInsensitive = origCase
 		dirNormalizationInsensitive = origNorm
+		dirFullCaseFold = origFull
 	})
 	setModes := func(caseInsensitive, normalizationInsensitive bool) {
 		dirCaseInsensitive = func(string) bool { return caseInsensitive }
 		dirNormalizationInsensitive = func(string) bool { return normalizationInsensitive }
+		// Full folding also decomposes in foldName, so stub it too:
+		// otherwise the host volume's real probe (positive on APFS)
+		// leaks in and normalization folds even when disabled here.
+		dirFullCaseFold = func(string) bool { return false }
 	}
 	keysCollide := func(a, b string) bool {
 		t.Helper()
