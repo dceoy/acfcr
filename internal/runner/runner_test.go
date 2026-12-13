@@ -322,12 +322,12 @@ func TestPreparePromptsErrors(t *testing.T) {
 		}
 	})
 
-	t.Run("filepathAbs error", func(t *testing.T) {
-		orig := filepathAbs
-		t.Cleanup(func() { filepathAbs = orig })
-		filepathAbs = func(string) (string, error) { return "", errors.New("abs fail") }
+	t.Run("canonicalPath error", func(t *testing.T) {
+		orig := canonicalPath
+		t.Cleanup(func() { canonicalPath = orig })
+		canonicalPath = func(string) (string, error) { return "", errors.New("abs fail") }
 		if _, err := r.Run(context.Background(), []config.Job{job}, Options{}); err == nil {
-			t.Fatal("expected error from filepathAbs")
+			t.Fatal("expected error from canonicalPath")
 		}
 	})
 

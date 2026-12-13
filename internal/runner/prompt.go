@@ -12,7 +12,7 @@ import (
 // Injectable filesystem hooks for deterministic 100% error-path testing.
 var (
 	mkTempDir       = os.MkdirTemp
-	filepathAbs     = filepath.Abs
+	canonicalPath   = config.CanonicalPath
 	writePromptFile = os.WriteFile
 	removeOutFile   = os.Remove
 )
@@ -39,7 +39,7 @@ func preparePrompts(jobs []config.Job, footerEnabled bool, footerTemplate string
 
 	prepared := make([]preparedJob, 0, len(jobs))
 	for i, job := range jobs {
-		absOut, err := filepathAbs(job.OutFile)
+		absOut, err := canonicalPath(job.OutFile)
 		if err != nil {
 			_ = os.RemoveAll(tmpDir)
 			return "", nil, fmt.Errorf("resolve out_file %q: %w", job.OutFile, err)

@@ -27,7 +27,8 @@ func (a *App) validateCmd(args []string) int {
 		return ExitUsage
 	}
 
-	if _, err := a.loadConfig(configPath); err != nil {
+	_, resolvedConfigPath, err := a.loadConfig(configPath)
+	if err != nil {
 		_, _ = fmt.Fprintf(a.Stderr, "agfbc validate: %v\n", err)
 		return ExitUsage
 	}
@@ -39,6 +40,10 @@ func (a *App) validateCmd(args []string) int {
 			return ExitUsage
 		}
 		if err := config.ValidateJobs(jobs); err != nil {
+			_, _ = fmt.Fprintf(a.Stderr, "agfbc validate: %v\n", err)
+			return ExitUsage
+		}
+		if err := validatePathOverlaps(jobs, "", []string{resolvedConfigPath, jobsFile}); err != nil {
 			_, _ = fmt.Fprintf(a.Stderr, "agfbc validate: %v\n", err)
 			return ExitUsage
 		}
@@ -63,7 +68,7 @@ func (a *App) dumpConfigCmd(args []string) int {
 		return ExitUsage
 	}
 
-	cfg, err := a.loadConfig(configPath)
+	cfg, _, err := a.loadConfig(configPath)
 	if err != nil {
 		_, _ = fmt.Fprintf(a.Stderr, "agfbc dump-config: %v\n", err)
 		return ExitUsage
@@ -79,10 +84,14 @@ func (a *App) dumpConfigCmd(args []string) int {
 	return ExitOK
 }
 
-func (a *App) loadConfig(flagPath string) (*config.Config, error) {
+func (a *App) loadConfig(flagPath string) (*config.Config, string, error) {
 	path, err := config.ResolvePath(flagPath, a.Getenv, a.UserHomeDir)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return config.LoadFile(path)
+	cfg, err := config.LoadFile(path)
+	if err != nil {
+		return nil, "", err
+	}
+	return cfg, path, nil
 }

@@ -573,33 +573,120 @@ func TestRunPathOverlaps(t *testing.T) {
 		}
 		assertUnchanged(t, promptPath, "PROMPT-ORIGINAL")
 	})
+
+	// Astra 6318938850: symlink traversal followed by ".." must
+	// resolve symlinks before collapsing "..". link -> real/sub, so
+	// the literal string link + "/../prompt.txt" names the prompt.
+	realDir := filepath.Join(dir, "real")
+	subDir := filepath.Join(realDir, "sub")
+	if err := os.MkdirAll(subDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	realPrompt := filepath.Join(realDir, "prompt.txt")
+	if err := os.WriteFile(realPrompt, []byte("PROMPT-ORIGINAL"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(subDir, link); err != nil {
+		t.Fatal(err)
+	}
+	linkDotDotPrompt := link + string(filepath.Separator) + ".." + string(filepath.Separator) + "prompt.txt"
+
+	t.Run("out-file overlapping prompt via symlink/../", func(t *testing.T) {
+		app, _, _ := newTestApp(nil, dir, nil)
+		code := app.Run(context.Background(), []string{
+			"run", "--config", cfgPath, "--prompt-file", linkDotDotPrompt, "--out-file", realPrompt,
+		})
+		if code != ExitUsage {
+			t.Fatalf("exit = %d, want %d (usage)", code, ExitUsage)
+		}
+		assertUnchanged(t, realPrompt, "PROMPT-ORIGINAL")
+	})
+
+	t.Run("result-file overlapping prompt via symlink/../", func(t *testing.T) {
+		app, _, _ := newTestApp(nil, dir, nil)
+		code := app.Run(context.Background(), []string{
+			"run", "--config", cfgPath, "--prompt-file", realPrompt, "--out-file", outPath,
+			"--result-file", linkDotDotPrompt,
+		})
+		if code != ExitUsage {
+			t.Fatalf("exit = %d, want %d (usage)", code, ExitUsage)
+		}
+		assertUnchanged(t, realPrompt, "PROMPT-ORIGINAL")
+	})
+
+	t.Run("out-file overlapping config file", func(t *testing.T) {
+		app, _, _ := newTestApp(nil, dir, nil)
+		code := app.Run(context.Background(), []string{
+			"run", "--config", cfgPath, "--prompt-file", promptPath, "--out-file", cfgPath,
+		})
+		if code != ExitUsage {
+			t.Fatalf("exit = %d, want %d (usage)", code, ExitUsage)
+		}
+		cfgBytes, err := os.ReadFile(cfgPath) // #nosec G304 -- test temp path
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(cfgBytes), `"r1"`) {
+			t.Errorf("config file was modified by rejected run: %q", cfgBytes)
+		}
+	})
+
+	t.Run("out-file overlapping jobs file", func(t *testing.T) {
+		jobsPath2 := filepath.Join(dir, "jobs2.json")
+		writeJSONFile(t, jobsPath2, []config.Job{{PromptFile: promptPath, OutFile: jobsPath2}})
+		origJobs, err := os.ReadFile(jobsPath2) // #nosec G304 -- test temp path
+		if err != nil {
+			t.Fatal(err)
+		}
+		app, _, _ := newTestApp(nil, dir, nil)
+		code := app.Run(context.Background(), []string{
+			"run", "--config", cfgPath, "--jobs-file", jobsPath2,
+		})
+		if code != ExitUsage {
+			t.Fatalf("exit = %d, want %d (usage)", code, ExitUsage)
+		}
+		assertUnchanged(t, jobsPath2, string(origJobs))
+	})
+
+	t.Run("validate rejects out-file overlapping prompt", func(t *testing.T) {
+		jobsPath3 := filepath.Join(dir, "jobs3.json")
+		writeJSONFile(t, jobsPath3, []config.Job{{PromptFile: promptPath, OutFile: promptPath}})
+		app, _, _ := newTestApp(nil, dir, nil)
+		if code := app.Run(context.Background(), []string{"validate", "--config", cfgPath, "--jobs-file", jobsPath3}); code != ExitUsage {
+			t.Fatalf("validate exit = %d, want %d (usage)", code, ExitUsage)
+		}
+		assertUnchanged(t, promptPath, "PROMPT-ORIGINAL")
+	})
 }
 
 func TestValidatePathOverlapsCanonicalErrors(t *testing.T) {
 	jobs := []config.Job{{PromptFile: "p.txt", OutFile: "o.json"}}
-	orig := canonicalPath
-	t.Cleanup(func() { canonicalPath = orig })
+	orig := collisionKey
+	t.Cleanup(func() { collisionKey = orig })
 
 	for _, tc := range []struct {
-		name    string
-		failAt  int
-		result  string
-		wantErr string
+		name      string
+		failAt    int
+		result    string
+		protected []string
+		wantErr   string
 	}{
 		{name: "prompt canonical failure", failAt: 1, wantErr: "prompt_file"},
 		{name: "out canonical failure", failAt: 2, wantErr: "out_file"},
-		{name: "result canonical failure", failAt: 3, result: "r.json", wantErr: "result-file"},
+		{name: "protected canonical failure", failAt: 3, result: "r.json", protected: []string{"prot.txt"}, wantErr: "protected input path"},
+		{name: "result canonical failure", failAt: 4, result: "r.json", protected: []string{"prot.txt"}, wantErr: "result-file"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			canonicalPath = func(p string) (string, error) {
+			collisionKey = func(p string) (string, error) {
 				calls++
 				if calls == tc.failAt {
 					return "", errors.New("resolve failed")
 				}
 				return orig(p)
 			}
-			err := validatePathOverlaps(jobs, tc.result)
+			err := validatePathOverlaps(jobs, tc.result, tc.protected)
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Errorf("validatePathOverlaps() err = %v, want substring %q", err, tc.wantErr)
 			}

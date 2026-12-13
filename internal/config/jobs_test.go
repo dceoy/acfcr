@@ -127,12 +127,12 @@ func TestValidateJobsErrors(t *testing.T) {
 		})
 	}
 
-	// Cover filepathAbs error path.
-	origAbs := filepathAbs
-	t.Cleanup(func() { filepathAbs = origAbs })
-	filepathAbs = func(string) (string, error) { return "", errors.New("abs failed") }
-	if err := ValidateJobs([]Job{{PromptFile: p1, OutFile: out1}}); err == nil || !strings.Contains(err.Error(), "abs failed") {
-		t.Errorf("ValidateJobs() with failing filepathAbs err = %v, want abs failed", err)
+	// Cover getwd error path (relative out_file needs the working directory).
+	origGetwd := getwd
+	t.Cleanup(func() { getwd = origGetwd })
+	getwd = func() (string, error) { return "", errors.New("abs failed") }
+	if err := ValidateJobs([]Job{{PromptFile: p1, OutFile: "relative-out.json"}}); err == nil || !strings.Contains(err.Error(), "abs failed") {
+		t.Errorf("ValidateJobs() with failing getwd err = %v, want abs failed", err)
 	}
 }
 
@@ -175,25 +175,5 @@ func TestValidateJobsSymlinkedParentDuplicates(t *testing.T) {
 	}
 	if err := ValidateJobs(jobs); err == nil || !strings.Contains(err.Error(), "duplicates") {
 		t.Errorf("ValidateJobs(symlinked file) err = %v, want duplicates error", err)
-	}
-}
-
-func TestCanonicalPathEvalSymlinksFailure(t *testing.T) {
-	origEval := evalSymlinks
-	t.Cleanup(func() { evalSymlinks = origEval })
-	evalSymlinks = func(string) (string, error) { return "", errors.New("eval failed") }
-
-	dir := t.TempDir()
-	path := filepath.Join(dir, "sub", "out.json")
-	got, err := CanonicalPath(path)
-	if err != nil {
-		t.Fatalf("CanonicalPath() error = %v, want fallback to absolute path", err)
-	}
-	want, err := filepath.Abs(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != want {
-		t.Errorf("CanonicalPath() = %q, want %q", got, want)
 	}
 }
