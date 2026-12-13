@@ -17,7 +17,7 @@ import (
 )
 
 func TestHelperProcess(t *testing.T) {
-	mode := os.Getenv("AFBC_PROC_HELPER")
+	mode := os.Getenv("ACFCR_PROC_HELPER")
 	if mode == "" {
 		return
 	}
@@ -41,31 +41,31 @@ func TestHelperProcess(t *testing.T) {
 		os.Exit(0)
 	case "echo_env_cwd":
 		wd, _ := os.Getwd()
-		_, _ = fmt.Fprintf(os.Stdout, "%s|%s", os.Getenv("AFBC_TEST_VAR"), wd)
+		_, _ = fmt.Fprintf(os.Stdout, "%s|%s", os.Getenv("ACFCR_TEST_VAR"), wd)
 		os.Exit(0)
 	case "large_stdout":
 		_, _ = os.Stdout.Write(bytes.Repeat([]byte("A"), 4096))
 		os.Exit(0)
 	case "sleep":
-		if ready := os.Getenv("AFBC_READY_FILE"); ready != "" {
+		if ready := os.Getenv("ACFCR_READY_FILE"); ready != "" {
 			_ = os.WriteFile(ready, []byte("ready"), 0o600)
 		}
 		time.Sleep(30 * time.Second)
 		os.Exit(0)
 	case "trap_term":
 		signal.Ignore(syscall.SIGTERM)
-		if ready := os.Getenv("AFBC_READY_FILE"); ready != "" {
+		if ready := os.Getenv("ACFCR_READY_FILE"); ready != "" {
 			_ = os.WriteFile(ready, []byte("ready"), 0o600)
 		}
 		time.Sleep(30 * time.Second)
 		os.Exit(0)
 	case "spawn_child":
 		child := exec.Command(os.Args[0], "-test.run=^TestHelperProcess$") // #nosec G204 -- self-reexec test helper
-		child.Env = append(os.Environ(), "AFBC_PROC_HELPER=sleep", "AFBC_READY_FILE=")
+		child.Env = append(os.Environ(), "ACFCR_PROC_HELPER=sleep", "ACFCR_READY_FILE=")
 		if err := child.Start(); err != nil {
 			os.Exit(3)
 		}
-		if pidFile := os.Getenv("AFBC_PID_FILE"); pidFile != "" {
+		if pidFile := os.Getenv("ACFCR_PID_FILE"); pidFile != "" {
 			_ = os.WriteFile(pidFile, []byte(strconv.Itoa(child.Process.Pid)), 0o600)
 		}
 		_ = child.Wait()
@@ -79,14 +79,14 @@ func TestHelperProcess(t *testing.T) {
 		}
 		defer func() { _ = devnull.Close() }()
 		child := exec.Command(os.Args[0], "-test.run=^TestHelperProcess$") // #nosec G204 -- self-reexec test helper
-		child.Env = append(os.Environ(), "AFBC_PROC_HELPER=trap_term")
+		child.Env = append(os.Environ(), "ACFCR_PROC_HELPER=trap_term")
 		child.Stdout = devnull
 		child.Stderr = devnull
 		if err := child.Start(); err != nil {
 			os.Exit(3)
 		}
 		// Wait until the grandchild has installed its SIGTERM ignore.
-		ready := os.Getenv("AFBC_READY_FILE")
+		ready := os.Getenv("ACFCR_READY_FILE")
 		deadline := time.Now().Add(5 * time.Second)
 		for {
 			if _, err := os.Stat(ready); err == nil {
@@ -97,7 +97,7 @@ func TestHelperProcess(t *testing.T) {
 			}
 			time.Sleep(5 * time.Millisecond)
 		}
-		if pidFile := os.Getenv("AFBC_PID_FILE"); pidFile != "" {
+		if pidFile := os.Getenv("ACFCR_PID_FILE"); pidFile != "" {
 			_ = os.WriteFile(pidFile, []byte(strconv.Itoa(child.Process.Pid)), 0o600)
 		}
 		time.Sleep(30 * time.Second)
@@ -110,7 +110,7 @@ func TestHelperProcess(t *testing.T) {
 func helperReq(mode string) Request {
 	return Request{
 		Argv:           []string{os.Args[0], "-test.run=^TestHelperProcess$"},
-		Env:            map[string]string{"AFBC_PROC_HELPER": mode},
+		Env:            map[string]string{"ACFCR_PROC_HELPER": mode},
 		Timeout:        5 * time.Second,
 		KillGrace:      50 * time.Millisecond,
 		MaxStdoutBytes: 1024 * 1024,
@@ -222,14 +222,14 @@ func TestExecExecutorBasicCases(t *testing.T) {
 	})
 
 	t.Run("env override and workdir", func(t *testing.T) {
-		t.Setenv("AFBC_TEST_VAR", "old")
+		t.Setenv("ACFCR_TEST_VAR", "old")
 		wd := t.TempDir()
 		resolvedWD, err := filepath.EvalSymlinks(wd)
 		if err != nil {
 			t.Fatal(err)
 		}
 		req := helperReq("echo_env_cwd")
-		req.Env["AFBC_TEST_VAR"] = "new"
+		req.Env["ACFCR_TEST_VAR"] = "new"
 		req.Workdir = wd
 		res := ex.Run(context.Background(), req)
 		if res.ExitCode == nil || *res.ExitCode != 0 {
@@ -291,7 +291,7 @@ func TestExecExecutorTimeoutAndCancel(t *testing.T) {
 	t.Run("cancel ignoring SIGTERM escalates to SIGKILL", func(t *testing.T) {
 		readyFile := filepath.Join(t.TempDir(), "ready")
 		req := helperReq("trap_term")
-		req.Env["AFBC_READY_FILE"] = readyFile
+		req.Env["ACFCR_READY_FILE"] = readyFile
 		req.Timeout = 0
 		req.KillGrace = 50 * time.Millisecond
 
@@ -313,7 +313,7 @@ func TestExecExecutorTimeoutAndCancel(t *testing.T) {
 	t.Run("process group kill cleans up grandchild", func(t *testing.T) {
 		pidFile := filepath.Join(t.TempDir(), "child.pid")
 		req := helperReq("spawn_child")
-		req.Env["AFBC_PID_FILE"] = pidFile
+		req.Env["ACFCR_PID_FILE"] = pidFile
 		req.Timeout = 0
 		req.KillGrace = 50 * time.Millisecond
 
@@ -351,8 +351,8 @@ func TestExecExecutorTimeoutAndCancel(t *testing.T) {
 		pidFile := filepath.Join(dir, "child.pid")
 		readyFile := filepath.Join(dir, "ready")
 		req := helperReq("spawn_child_term_ignoring")
-		req.Env["AFBC_PID_FILE"] = pidFile
-		req.Env["AFBC_READY_FILE"] = readyFile
+		req.Env["ACFCR_PID_FILE"] = pidFile
+		req.Env["ACFCR_READY_FILE"] = readyFile
 		req.Timeout = 0
 		req.KillGrace = 50 * time.Millisecond
 

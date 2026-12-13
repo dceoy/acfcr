@@ -490,7 +490,7 @@ func TestCollisionKeyMissingDirsAndProbeFallbacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "AfBc-PrObE-") || strings.HasPrefix(e.Name(), "afbc-probe-") {
+		if strings.HasPrefix(e.Name(), "AcFcR-PrObE-") || strings.HasPrefix(e.Name(), "acfcr-probe-") {
 			t.Errorf("probe file %q left behind in %s", e.Name(), dir)
 		}
 	}

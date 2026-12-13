@@ -14,7 +14,7 @@ awk '
     invalid = 1
     exit
   }
-  $1 ~ /^github\.com\/dceoy\/afbc\/main\.go:/ { next }
+  $1 ~ /^github\.com\/dceoy\/acfcr\/main\.go:/ { next }
   {
     total += $2
     if ($3 > 0) covered += $2

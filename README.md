@@ -1,8 +1,8 @@
-# afbc
+# acfcr
 
 Deterministic fallback-chain runner for AI agent CLIs.
 
-`afbc` (agent fallback chain) runs user-configured AI agent CLIs in a fixed
+`acfcr` (Agent CLI Fallback Chain Runner) runs user-configured AI agent CLIs in a fixed
 order across one or more jobs until each job produces a mechanically valid
 output. Success and failure are decided purely mechanically — exit code, output
 file presence, JSON validity, required top-level keys, and timeout with
@@ -13,14 +13,14 @@ logged; results carry only mechanical metadata.
 ## Build
 
 ```sh
-make build   # writes bin/afbc
-./bin/afbc version
+make build   # writes bin/acfcr
+./bin/acfcr version
 ```
 
 ## Usage
 
 ```text
-afbc <command> [flags]
+acfcr <command> [flags]
 ```
 
 ### Subcommands
@@ -28,33 +28,33 @@ afbc <command> [flags]
 - `run` — execute the fallback chain for a single job (`--prompt-file` + `--out-file`) or a batch (`--jobs-file`).
 - `validate` — parse and validate a chain config file (and optional `--jobs-file`) without running any rungs.
 - `dump-config` — resolve, validate, and print the effective normalized config JSON to stdout.
-- `version` — print the `afbc` version.
+- `version` — print the `acfcr` version.
 - `help` — print top-level usage.
 
 ### Examples
 
 ```sh
 # Validate configuration and a batch jobs file
-afbc validate --config ~/.config/afbc/config.json --jobs-file jobs.json
+acfcr validate --config ~/.config/acfcr/config.json --jobs-file jobs.json
 
 # Run a single job requiring top-level keys "plan" and "steps"
-afbc run \
+acfcr run \
   --prompt-file prompt.txt \
   --out-file out.json \
   --required-keys plan,steps \
   --result-file result.json
 
 # Run a batch of jobs in rung-major parallel mode with bounded concurrency
-afbc run --jobs-file jobs.json --max-concurrency 4 --timeout 10m
+acfcr run --jobs-file jobs.json --max-concurrency 4 --timeout 10m
 ```
 
 ## Configuration
 
-`afbc` ships with no baked-in rung defaults. Config discovery follows:
+`acfcr` ships with no baked-in rung defaults. Config discovery follows:
 
 1. `--config <path>`
-2. `AFBC_CONFIG` environment variable
-3. `$XDG_CONFIG_HOME/afbc/config.json` (falling back to `~/.config/afbc/config.json`)
+2. `ACFCR_CONFIG` environment variable
+3. `$XDG_CONFIG_HOME/acfcr/config.json` (falling back to `~/.config/acfcr/config.json`)
 
 See [examples/config.example.json](examples/config.example.json) for a generic
 starting template. Config files are decoded strictly (`version: 1`, unknown
@@ -66,14 +66,14 @@ shell or `~` expansion):
 - `{prompt}` — augmented prompt text
 - `{prompt_file}` — path to a temporary `0600` augmented prompt file
 - `{out_file}` — resolved absolute path to the job's output file
-- `{session_id}` — deterministic per-job session ID (`afbc-<run_id>-<job_index>`)
+- `{session_id}` — deterministic per-job session ID (`acfcr-<run_id>-<job_index>`)
 
 Setting `"stdin": "prompt"` on a rung passes the temporary augmented prompt
 file directly on stdin, avoiding OS `ARG_MAX`/`E2BIG` limits on large prompts.
 
 ## Result JSON & Exit Codes
 
-`afbc run` emits a single compact JSON line to stdout (and optionally writes
+`acfcr run` emits a single compact JSON line to stdout (and optionally writes
 it atomically to `--result-file` with `0600` permissions) containing `ok`,
 `run_id`, and per-job `out_file`, `chosen_rung`, and `attempts` (`rung`,
 `exit_code`, optional `signal`, `duration_ms`, optional `stderr_bytes`,

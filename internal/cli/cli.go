@@ -1,4 +1,4 @@
-// Package cli implements the afbc command-line interface.
+// Package cli implements the acfcr command-line interface.
 package cli
 
 import (
@@ -7,10 +7,10 @@ import (
 	"io"
 	"os"
 
-	"github.com/dceoy/afbc/internal/proc"
+	"github.com/dceoy/acfcr/internal/proc"
 )
 
-// Version is set at build time with -ldflags "-X github.com/dceoy/afbc/internal/cli.Version=...".
+// Version is set at build time with -ldflags "-X github.com/dceoy/acfcr/internal/cli.Version=...".
 var Version = "dev"
 
 // Exit codes.
@@ -20,16 +20,16 @@ const (
 	ExitUsage = 2 // invalid command line, config, or job inputs
 )
 
-const usage = `afbc - deterministic fallback-chain runner for AI agent CLIs
+const usage = `acfcr - deterministic fallback-chain runner for AI agent CLIs
 
 Usage:
-  afbc <command> [flags]
+  acfcr <command> [flags]
 
 Commands:
   run          Execute the fallback chain for a single job or batch
   validate     Parse and validate a config file (and optional jobs file)
   dump-config  Resolve, validate, and print the effective config JSON
-  version      Print the afbc version
+  version      Print the acfcr version
   help         Print this help
 `
 
@@ -74,7 +74,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		_, _ = fmt.Fprint(a.Stdout, usage)
 		return ExitOK
 	default:
-		_, _ = fmt.Fprintf(a.Stderr, "afbc: unknown command %q\n\n%s", args[0], usage)
+		_, _ = fmt.Fprintf(a.Stderr, "acfcr: unknown command %q\n\n%s", args[0], usage)
 		return ExitUsage
 	}
 }

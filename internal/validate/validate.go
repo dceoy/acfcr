@@ -1,5 +1,5 @@
 // Package validate implements deterministic output-file validation and stdout
-// recovery for afbc.
+// recovery for acfcr.
 package validate
 
 import (

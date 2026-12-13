@@ -1,3 +1,3 @@
-module github.com/dceoy/afbc
+module github.com/dceoy/acfcr
 
 go 1.24

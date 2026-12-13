@@ -6,7 +6,7 @@ import (
 	"flag"
 	"fmt"
 
-	"github.com/dceoy/afbc/internal/config"
+	"github.com/dceoy/acfcr/internal/config"
 )
 
 func (a *App) validateCmd(args []string) int {
@@ -23,28 +23,28 @@ func (a *App) validateCmd(args []string) int {
 		return ExitUsage
 	}
 	if fs.NArg() > 0 {
-		_, _ = fmt.Fprintf(a.Stderr, "afbc validate: unexpected positional arguments: %v\n", fs.Args())
+		_, _ = fmt.Fprintf(a.Stderr, "acfcr validate: unexpected positional arguments: %v\n", fs.Args())
 		return ExitUsage
 	}
 
 	_, resolvedConfigPath, err := a.loadConfig(configPath)
 	if err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "afbc validate: %v\n", err)
+		_, _ = fmt.Fprintf(a.Stderr, "acfcr validate: %v\n", err)
 		return ExitUsage
 	}
 
 	if jobsFile != "" {
 		jobs, err := config.LoadJobsFile(jobsFile)
 		if err != nil {
-			_, _ = fmt.Fprintf(a.Stderr, "afbc validate: %v\n", err)
+			_, _ = fmt.Fprintf(a.Stderr, "acfcr validate: %v\n", err)
 			return ExitUsage
 		}
 		if err := config.ValidateJobs(jobs); err != nil {
-			_, _ = fmt.Fprintf(a.Stderr, "afbc validate: %v\n", err)
+			_, _ = fmt.Fprintf(a.Stderr, "acfcr validate: %v\n", err)
 			return ExitUsage
 		}
 		if err := validatePathOverlaps(jobs, "", []string{resolvedConfigPath, jobsFile}); err != nil {
-			_, _ = fmt.Fprintf(a.Stderr, "afbc validate: %v\n", err)
+			_, _ = fmt.Fprintf(a.Stderr, "acfcr validate: %v\n", err)
 			return ExitUsage
 		}
 	}
@@ -64,13 +64,13 @@ func (a *App) dumpConfigCmd(args []string) int {
 		return ExitUsage
 	}
 	if fs.NArg() > 0 {
-		_, _ = fmt.Fprintf(a.Stderr, "afbc dump-config: unexpected positional arguments: %v\n", fs.Args())
+		_, _ = fmt.Fprintf(a.Stderr, "acfcr dump-config: unexpected positional arguments: %v\n", fs.Args())
 		return ExitUsage
 	}
 
 	cfg, _, err := a.loadConfig(configPath)
 	if err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "afbc dump-config: %v\n", err)
+		_, _ = fmt.Fprintf(a.Stderr, "acfcr dump-config: %v\n", err)
 		return ExitUsage
 	}
 
@@ -78,7 +78,7 @@ func (a *App) dumpConfigCmd(args []string) int {
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(cfg); err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "afbc dump-config: write stdout: %v\n", err)
+		_, _ = fmt.Fprintf(a.Stderr, "acfcr dump-config: write stdout: %v\n", err)
 		return ExitError
 	}
 	return ExitOK
