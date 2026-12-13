@@ -2,17 +2,21 @@ package config
 
 import (
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
 // fullCaseFold returns the full Unicode case folding of s: every
 // rune with a full-fold mapping (see fullCaseFoldMappings in
 // casefold_data.go) expands to that mapping, and every other rune
-// maps through the simple lowercase mapping. The generated table
-// is complete for Unicode 16.0.0, including single-rune mappings
-// for already-lowercase letters (such as U+1C80 folding to U+0432)
-// that a lowercase-only fallback would miss. Volumes with full
+// folds to itself, matching CaseFolding.txt, which lists every
+// code point whose fold differs from itself. Preserving unmapped
+// runes instead of lowercasing them keeps pairs whose fold
+// target is the uppercase form together: Cherokee U+AB70 folds
+// to U+13A0, and U+13A0 is unlisted so it also folds to U+13A0,
+// whereas lowercasing would send it to U+AB70 and split the
+// pair. The complete table likewise covers scripts whose
+// lowercase mapping the standard library tables do not carry
+// (such as U+1C89 and the Garay letters). Volumes with full
 // case folding (such as ext4 directories created with the +F
 // casefold feature) equate ß with ss, so absent names must be
 // compared under this folding, not under simple lowercasing.
@@ -25,12 +29,13 @@ func fullCaseFold(s string) string {
 // simpleCaseFold returns the simple Unicode case folding of s:
 // every rune with a simple-fold mapping (see
 // simpleCaseFoldMappings in casefold_data.go) maps to that rune,
-// and every other rune maps through the simple lowercase mapping.
-// Simple-fold volumes (such as APFS case-insensitive directories)
-// apply the C and S case-fold mappings, which differ from plain
-// lowercasing for already-lowercase letters (such as U+1C80 and
-// the micro sign), so absent names must be compared under this
-// folding. Invalid UTF-8 falls back to strings.ToLower.
+// and every other rune folds to itself. Simple-fold volumes
+// (such as APFS case-insensitive directories) apply the C and S
+// case-fold mappings, which differ from plain lowercasing for
+// already-lowercase letters (such as U+1C80 and the micro sign)
+// and leave U+0130 unchanged, so absent names must be compared
+// under this folding. Invalid UTF-8 falls back to
+// strings.ToLower.
 func simpleCaseFold(s string) string {
 	return foldCaseWith(s, simpleCaseFoldMappings)
 }
@@ -46,7 +51,7 @@ func foldCaseWith(s string, mappings map[rune]string) string {
 			b.WriteString(fold)
 			continue
 		}
-		b.WriteRune(unicode.ToLower(r))
+		b.WriteRune(r)
 	}
 	return b.String()
 }

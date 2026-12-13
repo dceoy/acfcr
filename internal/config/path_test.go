@@ -677,6 +677,44 @@ func TestCollisionKeyFullCaseFold(t *testing.T) {
 			t.Error("sharp-s and SS absent names collide on case-sensitive volume")
 		}
 	})
+
+	cherokeeUpper := filepath.Join(dir, "\u13a0.json")
+	cherokeeLower := filepath.Join(dir, "\uab70.json")
+
+	t.Run("full-fold volume folds cherokee pair together", func(t *testing.T) {
+		setModes(true, true)
+		if !keysCollide(cherokeeUpper, cherokeeLower) {
+			t.Error("cherokee absent names do not collide on full-fold volume")
+		}
+		jobs := []Job{
+			{PromptFile: prompt, OutFile: cherokeeUpper},
+			{PromptFile: prompt, OutFile: cherokeeLower},
+		}
+		if err := ValidateJobs(jobs); err == nil || !strings.Contains(err.Error(), "duplicates") {
+			t.Errorf("ValidateJobs(cherokee pair, full-fold) err = %v, want duplicates error", err)
+		}
+	})
+
+	t.Run("simple-fold volume folds cherokee pair together", func(t *testing.T) {
+		setModes(true, false)
+		if !keysCollide(cherokeeUpper, cherokeeLower) {
+			t.Error("cherokee absent names do not collide on simple-fold volume")
+		}
+		jobs := []Job{
+			{PromptFile: prompt, OutFile: cherokeeUpper},
+			{PromptFile: prompt, OutFile: cherokeeLower},
+		}
+		if err := ValidateJobs(jobs); err == nil || !strings.Contains(err.Error(), "duplicates") {
+			t.Errorf("ValidateJobs(cherokee pair, simple-fold) err = %v, want duplicates error", err)
+		}
+	})
+
+	t.Run("case-sensitive volume keeps cherokee pair distinct", func(t *testing.T) {
+		setModes(false, false)
+		if keysCollide(cherokeeUpper, cherokeeLower) {
+			t.Error("cherokee absent names collide on case-sensitive volume")
+		}
+	})
 }
 
 func TestCollisionKeyUnicodeEquivalenceClasses(t *testing.T) {
@@ -719,6 +757,9 @@ func TestCollisionKeyUnicodeEquivalenceClasses(t *testing.T) {
 		{"final sigma and capital sigma", "\u03c2.json", "\u03a3.json"},
 		{"fullwidth and ascii", "\uff21.json", "a.json"},
 		{"superscript two and digit", "\u00b2.json", "2.json"},
+		{"cherokee capital and small", "\u13a0.json", "\uab70.json"},
+		{"deseret capital and small", "\U00010400.json", "\U00010428.json"},
+		{"garay capital and small", "\U00010d50.json", "\U00010d70.json"},
 	}
 	names := func(a, b string) (string, string) {
 		return filepath.Join(dir, a), filepath.Join(dir, b)
