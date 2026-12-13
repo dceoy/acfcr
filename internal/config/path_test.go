@@ -469,11 +469,16 @@ func TestCollisionKeyMissingDirsAndProbeFallbacks(t *testing.T) {
 	if !probeDirNormalizationInsensitive(regular) {
 		t.Error("probeDirNormalizationInsensitive(regular file) = false, want conservative true")
 	}
+	// Same conservative fallback for the full-fold probe.
+	if !probeDirFullCaseFold(regular) {
+		t.Error("probeDirFullCaseFold(regular file) = false, want conservative true")
+	}
 	// Real probes against a real directory run the lookup paths; the
 	// results are volume-dependent, so only assert they return and
 	// clean up after themselves.
 	_ = probeDirCaseInsensitive(dir)
 	_ = probeDirNormalizationInsensitive(dir)
+	_ = probeDirFullCaseFold(dir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -483,4 +488,187 @@ func TestCollisionKeyMissingDirsAndProbeFallbacks(t *testing.T) {
 			t.Errorf("probe file %q left behind in %s", e.Name(), dir)
 		}
 	}
+}
+
+func TestCollisionKeyBindMountAlias(t *testing.T) {
+	root := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
+	dirA := filepath.Join(root, "work", "out")
+	dirB := filepath.Join(root, "exports")
+	for _, d := range []string{dirA, dirB} {
+		if err := os.MkdirAll(d, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prompt := filepath.Join(root, "p.txt")
+	if err := os.WriteFile(prompt, []byte("prompt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	origIdentity := fileIdentityOf
+	origCase := dirCaseInsensitive
+	origNorm := dirNormalizationInsensitive
+	t.Cleanup(func() {
+		fileIdentityOf = origIdentity
+		dirCaseInsensitive = origCase
+		dirNormalizationInsensitive = origNorm
+	})
+	// Two parent paths with the same directory identity, as when
+	// /work/out is also bind-mounted at /exports.
+	fileIdentityOf = func(path string) (string, bool) {
+		if path == dirA || path == dirB {
+			return "99:1", true
+		}
+		return "", false
+	}
+	dirCaseInsensitive = func(string) bool { return false }
+	dirNormalizationInsensitive = func(string) bool { return false }
+
+	keysCollide := func(a, b string) bool {
+		t.Helper()
+		keyA, err := CollisionKey(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keyB, err := CollisionKey(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keyA == keyB
+	}
+
+	// Missing leaf under bind-mounted prefixes collides.
+	if !keysCollide(filepath.Join(dirA, "a.json"), filepath.Join(dirB, "a.json")) {
+		t.Error("missing leaf under bind-mounted prefixes does not collide")
+	}
+	// Missing intermediate directories under bind-mounted prefixes collide.
+	if !keysCollide(filepath.Join(dirA, "sub", "a.json"), filepath.Join(dirB, "sub", "a.json")) {
+		t.Error("missing suffix under bind-mounted prefixes does not collide")
+	}
+	// Distinct leaves under the same directory stay distinct.
+	if keysCollide(filepath.Join(dirA, "a.json"), filepath.Join(dirB, "b.json")) {
+		t.Error("distinct leaves under bind-mounted prefixes collide")
+	}
+	// Both checks that consume CollisionKey reject the pair: duplicate
+	// job outputs and (through the shared key) result-vs-output overlap.
+	jobs := []Job{
+		{PromptFile: prompt, OutFile: filepath.Join(dirA, "a.json")},
+		{PromptFile: prompt, OutFile: filepath.Join(dirB, "a.json")},
+	}
+	if err := ValidateJobs(jobs); err == nil || !strings.Contains(err.Error(), "duplicates") {
+		t.Errorf("ValidateJobs(bind pair) err = %v, want duplicates error", err)
+	}
+}
+
+func TestCollisionKeyNoAncestorIdentityFallback(t *testing.T) {
+	dir := t.TempDir()
+	origIdentity := fileIdentityOf
+	origCase := dirCaseInsensitive
+	origNorm := dirNormalizationInsensitive
+	origFull := dirFullCaseFold
+	t.Cleanup(func() {
+		fileIdentityOf = origIdentity
+		dirCaseInsensitive = origCase
+		dirNormalizationInsensitive = origNorm
+		dirFullCaseFold = origFull
+	})
+	fileIdentityOf = func(string) (string, bool) { return "", false }
+	dirCaseInsensitive = func(string) bool { return true }
+	dirNormalizationInsensitive = func(string) bool { return true }
+	dirFullCaseFold = func(string) bool { return true }
+
+	a, err := CollisionKey(filepath.Join(dir, "OUT.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := CollisionKey(filepath.Join(dir, "out.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a != b {
+		t.Errorf("fallback keys differ for case variants: %q vs %q", a, b)
+	}
+	c, err := CollisionKey(filepath.Join(dir, "other.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a == c {
+		t.Errorf("fallback keys collide for distinct names: %q", a)
+	}
+}
+
+func TestCollisionKeyFullCaseFold(t *testing.T) {
+	dir := t.TempDir()
+	prompt := filepath.Join(dir, "p.txt")
+	if err := os.WriteFile(prompt, []byte("prompt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	origCase := dirCaseInsensitive
+	origNorm := dirNormalizationInsensitive
+	origFull := dirFullCaseFold
+	t.Cleanup(func() {
+		dirCaseInsensitive = origCase
+		dirNormalizationInsensitive = origNorm
+		dirFullCaseFold = origFull
+	})
+	setModes := func(caseInsensitive, fullFold bool) {
+		dirCaseInsensitive = func(string) bool { return caseInsensitive }
+		dirNormalizationInsensitive = func(string) bool { return false }
+		dirFullCaseFold = func(string) bool { return fullFold }
+	}
+	keysCollide := func(a, b string) bool {
+		t.Helper()
+		keyA, err := CollisionKey(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keyB, err := CollisionKey(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keyA == keyB
+	}
+
+	sharpS := filepath.Join(dir, "Stra\u00dfe.json")
+	ssUpper := filepath.Join(dir, "STRASSE.json")
+
+	t.Run("full-fold volume folds sharp s and SS together", func(t *testing.T) {
+		setModes(true, true)
+		if !keysCollide(sharpS, ssUpper) {
+			t.Error("sharp-s and SS absent names do not collide on full-fold volume")
+		}
+		if !keysCollide(sharpS, filepath.Join(dir, "STRA\u1e9eE.json")) {
+			t.Error("sharp-s and capital sharp-s absent names do not collide on full-fold volume")
+		}
+		jobs := []Job{
+			{PromptFile: prompt, OutFile: sharpS},
+			{PromptFile: prompt, OutFile: ssUpper},
+		}
+		if err := ValidateJobs(jobs); err == nil || !strings.Contains(err.Error(), "duplicates") {
+			t.Errorf("ValidateJobs(full-fold pair) err = %v, want duplicates error", err)
+		}
+	})
+
+	t.Run("simple-fold volume keeps sharp s and SS distinct", func(t *testing.T) {
+		setModes(true, false)
+		if keysCollide(sharpS, ssUpper) {
+			t.Error("sharp-s and SS absent names collide on simple-fold volume")
+		}
+		jobs := []Job{
+			{PromptFile: prompt, OutFile: sharpS},
+			{PromptFile: prompt, OutFile: ssUpper},
+		}
+		if err := ValidateJobs(jobs); err != nil {
+			t.Errorf("ValidateJobs(full-fold pair, simple-fold) err = %v, want nil", err)
+		}
+	})
+
+	t.Run("case-sensitive volume keeps names distinct even when full fold probed", func(t *testing.T) {
+		setModes(false, true)
+		if keysCollide(sharpS, ssUpper) {
+			t.Error("sharp-s and SS absent names collide on case-sensitive volume")
+		}
+	})
 }

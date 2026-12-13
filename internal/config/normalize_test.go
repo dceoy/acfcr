@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestDecomposeFold(t *testing.T) {
 	tests := []struct {
@@ -31,6 +34,40 @@ func TestDecomposeFold(t *testing.T) {
 		in := string([]byte{0xff, '.', 'j'})
 		if got := decomposeFold(in); got != in {
 			t.Errorf("decomposeFold(invalid) = %q, want unchanged %q", got, in)
+		}
+	})
+}
+
+func TestFullCaseFold(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "sharp s expands to ss", in: "Stra\u00dfe.json", want: "strasse.json"},
+		{name: "uppercase SS stays ss", in: "STRASSE.json", want: "strasse.json"},
+		{name: "capital sharp s folds to ss", in: "STRA\u1e9eE.json", want: "strasse.json"},
+		{name: "ligature expands", in: "\ufb03.json", want: "ffi.json"},
+		{name: "dotted capital I expands", in: "\u0130.json", want: "i\u0307.json"},
+		{name: "final sigma folds to sigma", in: "\u03c2.json", want: "\u03c3.json"},
+		{name: "sigma folds to sigma", in: "\u03a3.json", want: "\u03c3.json"},
+		{name: "micro sign folds to mu", in: "\u00b5.json", want: "\u03bc.json"},
+		{name: "long s folds to s", in: "\u017f.json", want: "s.json"},
+		{name: "greek ypogegrammeni expands", in: "\u1fbc.json", want: "\u1fb3\u03b9.json"},
+		{name: "plain ascii", in: "OUT.json", want: "out.json"},
+		{name: "empty", in: "", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := fullCaseFold(tt.in); got != tt.want {
+				t.Errorf("fullCaseFold(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+	t.Run("invalid UTF-8 uses simple fold", func(t *testing.T) {
+		in := string([]byte{0xff, 'A', '.', 'j'})
+		if got := fullCaseFold(in); got != strings.ToLower(in) {
+			t.Errorf("fullCaseFold(invalid) = %q, want %q", got, strings.ToLower(in))
 		}
 	})
 }

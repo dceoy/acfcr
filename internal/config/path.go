@@ -16,6 +16,7 @@ var (
 	statPath                    = os.Stat
 	dirCaseInsensitive          = probeDirCaseInsensitive
 	dirNormalizationInsensitive = probeDirNormalizationInsensitive
+	dirFullCaseFold             = probeDirFullCaseFold
 )
 
 var errTooManySymlinks = errors.New("too many levels of symbolic links")
@@ -116,12 +117,20 @@ func hasTraversalComponent(queue []string) bool {
 // identity for an existing file (so hard links, final symlinks, and
 // case- or normalization-variant spellings of an existing entry all
 // collide through the filesystem's own lookup), otherwise the
-// canonical path folded by the destination directory's own rules —
-// case folded on case-insensitive volumes and Unicode-decomposed on
-// normalization-insensitive volumes (distinct mode pairs get distinct
-// suffixes so paths judged under different rules never falsely
-// collide). Folding covers every component, not only the leaf, so
-// absent intermediate spellings collide too.
+// identity of the nearest existing ancestor directory plus the
+// folded unresolved suffix (so two prefixes naming one directory —
+// for example a bind-mounted directory reached under two mounts —
+// collide for a missing leaf even though neither absolute prefix
+// contains a symlink). When no ancestor identity is available the
+// key falls back to the folded canonical path. Folding applies the
+// destination directory's own rules, probed at that ancestor: case
+// folded on case-insensitive volumes (with full Unicode case
+// folding on volumes that probe positive for it, such as ext4 +F
+// directories, where ß equates with ss) and Unicode-decomposed on
+// normalization-insensitive volumes. Distinct mode triples get
+// distinct suffixes so paths judged under different rules never
+// falsely collide. Folding covers every suffix component, not only
+// the leaf, so absent intermediate spellings collide too.
 func CollisionKey(path string) (string, error) {
 	canon, err := CanonicalPath(path)
 	if err != nil {
@@ -130,17 +139,33 @@ func CollisionKey(path string) (string, error) {
 	if id, ok := fileIdentityOf(canon); ok {
 		return "\x00file\x00" + id, nil
 	}
-	dir := nearestExistingDir(filepath.Dir(canon))
-	normalizationInsensitive := dirNormalizationInsensitive(dir)
-	caseInsensitive := dirCaseInsensitive(dir)
-	folded := canon
+	anchor := nearestExistingDir(filepath.Dir(canon))
+	normalizationInsensitive := dirNormalizationInsensitive(anchor)
+	caseInsensitive := dirCaseInsensitive(anchor)
+	fullFold := caseInsensitive && dirFullCaseFold(anchor)
+	suffix := strings.TrimPrefix(canon, anchor)
+	suffix = strings.TrimPrefix(suffix, string(filepath.Separator))
+	foldedSuffix := foldName(suffix, caseInsensitive, normalizationInsensitive, fullFold)
+	if id, ok := fileIdentityOf(anchor); ok {
+		return fmt.Sprintf("\x00dir\x00%s\x00%s\x00ci=%t\x00ni=%t\x00full=%t", id, foldedSuffix, caseInsensitive, normalizationInsensitive, fullFold), nil
+	}
+	folded := foldName(canon, caseInsensitive, normalizationInsensitive, fullFold)
+	return fmt.Sprintf("%s\x00ci=%t\x00ni=%t\x00full=%t", folded, caseInsensitive, normalizationInsensitive, fullFold), nil
+}
+
+// foldName applies the destination directory's probed folding rules
+// to a single path name or suffix.
+func foldName(name string, caseInsensitive, normalizationInsensitive, fullFold bool) string {
 	if normalizationInsensitive {
-		folded = decomposeFold(folded)
+		name = decomposeFold(name)
 	}
 	if caseInsensitive {
-		folded = strings.ToLower(folded)
+		if fullFold {
+			return fullCaseFold(name)
+		}
+		return strings.ToLower(name)
 	}
-	return fmt.Sprintf("%s\x00ci=%t\x00ni=%t", folded, caseInsensitive, normalizationInsensitive), nil
+	return name
 }
 
 // nearestExistingDir walks up from dir to the nearest ancestor that
@@ -201,5 +226,30 @@ func probeDirNormalizationInsensitive(dir string) bool {
 	// Found under the decomposed spelling (nil error) or an
 	// inconclusive error both count as normalization-insensitive;
 	// only a clean not-exist proves the volume distinguishes them.
+	return statErr == nil || !errors.Is(statErr, os.ErrNotExist)
+}
+
+// probeDirFullCaseFold reports whether dir's volume folds case with
+// full Unicode case folding (as ext4 directories created with the +F
+// casefold feature do, mapping ß to ss), by creating a probe file
+// whose name holds ß and looking it up under the SS spelling. Simple
+// case-insensitive volumes (such as APFS) keep ß and SS distinct and
+// probe negative, so distinct names stay distinct there. When
+// probing is impossible (directory missing, creation denied,
+// unexpected lookup error) it conservatively reports full folding,
+// so possible aliases are rejected rather than silently allowed.
+func probeDirFullCaseFold(dir string) bool {
+	f, err := os.CreateTemp(dir, "AgFbC-PrObE-\u00df-*")
+	if err != nil {
+		return true
+	}
+	name := f.Name()
+	defer func() { _ = os.Remove(name) }()
+	_ = f.Close()
+	lookup := strings.Replace(filepath.Base(name), "\u00df", "SS", 1)
+	_, statErr := os.Stat(filepath.Join(filepath.Dir(name), lookup))
+	// Found under the SS spelling (nil error) or an inconclusive
+	// error both count as full folding; only a clean not-exist
+	// proves the volume folds ß and SS distinctly.
 	return statErr == nil || !errors.Is(statErr, os.ErrNotExist)
 }
