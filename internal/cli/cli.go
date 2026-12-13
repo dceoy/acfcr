@@ -43,18 +43,18 @@ func New() *App {
 // the process exit code.
 func (a *App) Run(_ context.Context, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprint(a.Stderr, usage)
+		_, _ = fmt.Fprint(a.Stderr, usage)
 		return ExitUsage
 	}
 	switch args[0] {
 	case "version":
-		fmt.Fprintln(a.Stdout, Version)
+		_, _ = fmt.Fprintln(a.Stdout, Version)
 		return ExitOK
 	case "help", "-h", "--help":
-		fmt.Fprint(a.Stdout, usage)
+		_, _ = fmt.Fprint(a.Stdout, usage)
 		return ExitOK
 	default:
-		fmt.Fprintf(a.Stderr, "agfbc: unknown command %q\n\n%s", args[0], usage)
+		_, _ = fmt.Fprintf(a.Stderr, "agfbc: unknown command %q\n\n%s", args[0], usage)
 		return ExitUsage
 	}
 }
