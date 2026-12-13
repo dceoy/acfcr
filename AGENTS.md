@@ -4,8 +4,13 @@ Guidance for coding agents working on this repository.
 
 ## Layout
 
-- `internal/cli/` – the `agfbc` CLI.
-- `main.go` – entry point.
+- `main.go` – entry point (signal wiring + `os.Exit`; sole coverage exclusion).
+- `examples/config.example.json` – generic example config (placeholder commands only).
+- `internal/config/` – chain config & jobs-file schema, discovery, strict parsing, validation.
+- `internal/validate/` – output file validation (`json`/`text`/required keys) & stdout recovery.
+- `internal/proc/` – process-group subprocess execution, timeout, `SIGTERM`->`SIGKILL`, bounded capture.
+- `internal/runner/` – prompt augmentation, rung-major parallel fan-out, result types.
+- `internal/cli/` – the `agfbc` CLI subcommands (`run`, `validate`, `dump-config`, `version`, `help`).
 - `.agents/skills/` – agent skills (`local-qa`); `.claude/skills` is a symlink to it.
 - `.github/workflows/` – CI built on the shared `dceoy/gha-for-devops` reusable workflows.
 
