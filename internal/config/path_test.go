@@ -672,3 +672,111 @@ func TestCollisionKeyFullCaseFold(t *testing.T) {
 		}
 	})
 }
+
+func TestCollisionKeyUnicodeEquivalenceClasses(t *testing.T) {
+	dir := t.TempDir()
+	prompt := filepath.Join(dir, "p.txt")
+	if err := os.WriteFile(prompt, []byte("prompt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	origCase := dirCaseInsensitive
+	origNorm := dirNormalizationInsensitive
+	origFull := dirFullCaseFold
+	t.Cleanup(func() {
+		dirCaseInsensitive = origCase
+		dirNormalizationInsensitive = origNorm
+		dirFullCaseFold = origFull
+	})
+	setModes := func(caseInsensitive, normalizationInsensitive, fullFold bool) {
+		dirCaseInsensitive = func(string) bool { return caseInsensitive }
+		dirNormalizationInsensitive = func(string) bool { return normalizationInsensitive }
+		dirFullCaseFold = func(string) bool { return fullFold }
+	}
+	keysCollide := func(a, b string) bool {
+		t.Helper()
+		keyA, err := CollisionKey(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keyB, err := CollisionKey(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keyA == keyB
+	}
+	pairs := []struct{ name, a, b string }{
+		{"cyrillic rounded ve and ve", "\u1c80.json", "\u0432.json"},
+		{"heart and heart with variation selector", "\u2764.json", "\u2764\ufe0f.json"},
+		{"sharp s and SS", "Stra\u00dfe.json", "STRASSE.json"},
+		{"ligature and letters", "\ufb01.json", "fi.json"},
+		{"micro sign and mu", "\u00b5.json", "\u03bc.json"},
+		{"final sigma and capital sigma", "\u03c2.json", "\u03a3.json"},
+		{"fullwidth and ascii", "\uff21.json", "a.json"},
+		{"superscript two and digit", "\u00b2.json", "2.json"},
+	}
+	names := func(a, b string) (string, string) {
+		return filepath.Join(dir, a), filepath.Join(dir, b)
+	}
+
+	t.Run("case normalization and full folding together fold every class", func(t *testing.T) {
+		setModes(true, true, true)
+		for _, tc := range pairs {
+			a, b := names(tc.a, tc.b)
+			if !keysCollide(a, b) {
+				t.Errorf("%s: absent names %q and %q do not collide with all folding enabled", tc.name, tc.a, tc.b)
+			}
+		}
+		jobs := []Job{
+			{PromptFile: prompt, OutFile: filepath.Join(dir, "\u1c80.json")},
+			{PromptFile: prompt, OutFile: filepath.Join(dir, "\u0432.json")},
+		}
+		if err := ValidateJobs(jobs); err == nil || !strings.Contains(err.Error(), "duplicates") {
+			t.Errorf("ValidateJobs(cyrillic pair) err = %v, want duplicates error", err)
+		}
+		jobs = []Job{
+			{PromptFile: prompt, OutFile: filepath.Join(dir, "\u2764.json")},
+			{PromptFile: prompt, OutFile: filepath.Join(dir, "\u2764\ufe0f.json")},
+		}
+		if err := ValidateJobs(jobs); err == nil || !strings.Contains(err.Error(), "duplicates") {
+			t.Errorf("ValidateJobs(ignorable pair) err = %v, want duplicates error", err)
+		}
+	})
+
+	t.Run("simple folding folds cyrillic variant but not sharp s or ignorable alone", func(t *testing.T) {
+		setModes(true, false, false)
+		a, b := names("\u1c80.json", "\u0432.json")
+		if !keysCollide(a, b) {
+			t.Error("cyrillic rounded ve and ve do not collide under simple folding")
+		}
+		a, b = names("\u2764.json", "\u2764\ufe0f.json")
+		if keysCollide(a, b) {
+			t.Error("heart spellings collide under simple folding without decomposition")
+		}
+	})
+
+	t.Run("normalization only folds compatibility and ignorables without case folding", func(t *testing.T) {
+		setModes(false, true, false)
+		a, b := names("\u2764.json", "\u2764\ufe0f.json")
+		if !keysCollide(a, b) {
+			t.Error("heart spellings do not collide on normalization-insensitive volume")
+		}
+		a, b = names("\ufb01.json", "fi.json")
+		if !keysCollide(a, b) {
+			t.Error("ligature and letters do not collide on normalization-insensitive volume")
+		}
+		a, b = names("\u1c80.json", "\u0432.json")
+		if keysCollide(a, b) {
+			t.Error("cyrillic rounded ve and ve collide without case folding")
+		}
+	})
+
+	t.Run("sensitive volume keeps every class distinct", func(t *testing.T) {
+		setModes(false, false, false)
+		for _, tc := range pairs {
+			a, b := names(tc.a, tc.b)
+			if keysCollide(a, b) {
+				t.Errorf("%s: absent names %q and %q collide on sensitive volume", tc.name, tc.a, tc.b)
+			}
+		}
+	})
+}

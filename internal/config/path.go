@@ -124,10 +124,13 @@ func hasTraversalComponent(queue []string) bool {
 // contains a symlink). When no ancestor identity is available the
 // key falls back to the folded canonical path. Folding applies the
 // destination directory's own rules, probed at that ancestor: case
-// folded on case-insensitive volumes (with full Unicode case
-// folding on volumes that probe positive for it, such as ext4 +F
-// directories, where ß equates with ss) and Unicode-decomposed on
-// normalization-insensitive volumes. Distinct mode triples get
+// folded with the complete simple case-fold table on
+// case-insensitive volumes (with full Unicode case folding on
+// volumes that probe positive for it, such as ext4 +F directories,
+// where ß equates with ss and already-lowercase U+1C80 equates
+// with U+0432) and Unicode-decomposed on normalization-insensitive
+// volumes (compatibility decomposition and default-ignorable
+// removal included, fail-closed). Distinct mode triples get
 // distinct suffixes so paths judged under different rules never
 // falsely collide. Folding covers every suffix component, not only
 // the leaf, so absent intermediate spellings collide too.
@@ -154,16 +157,27 @@ func CollisionKey(path string) (string, error) {
 }
 
 // foldName applies the destination directory's probed folding rules
-// to a single path name or suffix.
+// to a single path name or suffix. Decomposition runs before and
+// after case folding when the volume is normalization-insensitive
+// or fully case-folding: folding a precomposed letter can produce a
+// character that itself decomposes (and vice versa), and the second
+// pass brings both spellings to the same normal form, mirroring
+// the kernel's joint decomposition-and-fold comparison. Simple
+// case-insensitive volumes fold with the complete simple case-fold
+// table instead of plain lowercasing.
 func foldName(name string, caseInsensitive, normalizationInsensitive, fullFold bool) string {
-	if normalizationInsensitive {
+	if normalizationInsensitive || fullFold {
 		name = decomposeFold(name)
 	}
 	if caseInsensitive {
 		if fullFold {
-			return fullCaseFold(name)
+			name = fullCaseFold(name)
+		} else {
+			name = simpleCaseFold(name)
 		}
-		return strings.ToLower(name)
+	}
+	if normalizationInsensitive || fullFold {
+		name = decomposeFold(name)
 	}
 	return name
 }

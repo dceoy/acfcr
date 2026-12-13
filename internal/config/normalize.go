@@ -18,17 +18,22 @@ const (
 	hangulTailCount     = 28
 )
 
-// decomposeFold returns the canonical (NFD) decomposition of s with
-// combining marks in canonical order, so canonically equivalent
-// spellings (composed versus decomposed) fold to one string. It uses
-// only the standard library: the generated table
-// in normalize_data.go holds every canonical decomposition mapping
-// and combining class, and Hangul syllables follow the algorithmic
-// decomposition. Compatibility-equivalent characters (such as the
-// "fi" ligature) are deliberately not folded, because
-// normalization-insensitive filesystems equate only canonical
-// equivalence. Invalid UTF-8 is returned unchanged so distinct raw
-// byte names never falsely collide through this fold.
+// decomposeFold returns the compatibility (NFKD) decomposition of
+// s with combining marks in canonical order, so canonically and
+// compatibility equivalent spellings (composed versus decomposed,
+// ligatures versus letters) fold to one string. It uses only the
+// standard library: the generated table in normalize_data.go holds
+// every decomposition mapping and combining class, and Hangul
+// syllables follow the algorithmic decomposition. Compatibility
+// decompositions are folded fail-closed: normalization-insensitive
+// filesystems vary in which compatibility classes they equate (some
+// equate ligatures, wide and superscript forms), and equating a
+// pair a volume actually distinguishes only rejects a job pair
+// unnecessarily, while missing one it does equate can overwrite
+// output. Default-ignorable code points are dropped, as the Linux
+// kernel's utf8_casefold removes them on full-folding volumes.
+// Invalid UTF-8 is returned unchanged so distinct raw byte names
+// never falsely collide through this fold.
 func decomposeFold(s string) string {
 	if !utf8.ValidString(s) {
 		return s
@@ -41,6 +46,9 @@ func decomposeFold(s string) string {
 }
 
 func appendDecomposed(dst []rune, r rune) []rune {
+	if isDefaultIgnorable(r) {
+		return dst
+	}
 	if r >= hangulSyllableBase && r <= hangulSyllableLast {
 		syllable := r - hangulSyllableBase
 		lead := hangulJamoLeadBase + syllable/(hangulVowelCount*hangulTailCount)
@@ -51,7 +59,7 @@ func appendDecomposed(dst []rune, r rune) []rune {
 		}
 		return dst
 	}
-	if seq, ok := canonicalDecomposition[r]; ok {
+	if seq, ok := compatibilityDecomposition[r]; ok {
 		for _, sub := range seq {
 			dst = appendDecomposed(dst, sub)
 		}

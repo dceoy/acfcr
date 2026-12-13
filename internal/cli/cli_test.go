@@ -694,6 +694,35 @@ func TestValidatePathOverlapsCanonicalErrors(t *testing.T) {
 	}
 }
 
+func TestValidatePathOverlapsUnicodeAliases(t *testing.T) {
+	dir := t.TempDir()
+	pairs := []struct{ name, out, result string }{
+		{"cyrillic rounded ve output and ve result", "\u1c80.json", "\u0432.json"},
+		{"heart output and heart with variation selector result", "\u2764.json", "\u2764\ufe0f.json"},
+	}
+	for _, tc := range pairs {
+		t.Run(tc.name, func(t *testing.T) {
+			out := filepath.Join(dir, tc.out)
+			res := filepath.Join(dir, tc.result)
+			keyOut, err := config.CollisionKey(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			keyRes, err := config.CollisionKey(res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if keyOut != keyRes {
+				t.Skip("volume probes do not fold this pair; covered deterministically in config tests")
+			}
+			jobs := []config.Job{{PromptFile: filepath.Join(dir, "p.txt"), OutFile: out}}
+			if err := validatePathOverlaps(jobs, res, nil); err == nil || !strings.Contains(err.Error(), "result-file") {
+				t.Errorf("validatePathOverlaps() err = %v, want result-file overlap error", err)
+			}
+		})
+	}
+}
+
 func TestApplyRunOverridesPreservesExplicitTimeout(t *testing.T) {
 	cfg, err := config.Parse(strings.NewReader(`{
 		"version": 1,
