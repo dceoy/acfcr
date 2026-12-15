@@ -132,24 +132,16 @@ func terminateAndReap(p *os.Process, grace time.Duration, done <-chan struct{}) 
 	terminateGroup(p)
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
-	waited := false
-	for {
-		if !waited {
-			select {
-			case <-done:
-				waited = true
-			case <-timer.C:
-				killGroup(p)
-				<-done
-				return
-			}
-			continue
-		}
-		// The leader is reaped, but group members that ignored SIGTERM
-		// may survive; keep checking until the grace deadline.
-		if !processGroupAlive(p) {
-			return
-		}
+	select {
+	case <-done:
+	case <-timer.C:
+		killGroup(p)
+		<-done
+		return
+	}
+	// The leader is reaped, but group members that ignored SIGTERM may
+	// survive; keep checking until the grace deadline.
+	for processGroupAlive(p) {
 		select {
 		case <-timer.C:
 			killGroup(p)
