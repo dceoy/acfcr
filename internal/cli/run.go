@@ -19,8 +19,7 @@ import (
 var collisionKey = config.CollisionKey
 
 func (a *App) runCmd(ctx context.Context, args []string) int {
-	fs := flag.NewFlagSet("run", flag.ContinueOnError)
-	fs.SetOutput(a.Stderr)
+	fs := a.newFlagSet("run")
 
 	var (
 		configPath       string
@@ -48,15 +47,8 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 	fs.BoolVar(&noOutputFooter, "no-output-footer", false, "disable appending the output-contract footer")
 	fs.BoolVar(&noStdoutRecovery, "no-stdout-recovery", false, "disable stdout recovery on exit 0")
 
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return ExitOK
-		}
-		return ExitUsage
-	}
-	if fs.NArg() > 0 {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: unexpected positional arguments: %v\n", fs.Args())
-		return ExitUsage
+	if code, ok := a.parseFlags(fs, args); !ok {
+		return code
 	}
 
 	visited := make(map[string]bool)
@@ -83,19 +75,16 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 
 	jobs, err := resolveJobs(jobsFile, promptFile, outFile)
 	if err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
-		return ExitUsage
+		return a.fail("run", ExitUsage, err)
 	}
 
 	cfg, resolvedConfigPath, err := a.loadConfig(configPath)
 	if err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
-		return ExitUsage
+		return a.fail("run", ExitUsage, err)
 	}
 
 	if err := config.ValidateJobs(jobs); err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
-		return ExitUsage
+		return a.fail("run", ExitUsage, err)
 	}
 
 	protectedPaths := []string{resolvedConfigPath}
@@ -103,8 +92,7 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 		protectedPaths = append(protectedPaths, jobsFile)
 	}
 	if err := validatePathOverlaps(jobs, resultFile, protectedPaths); err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
-		return ExitUsage
+		return a.fail("run", ExitUsage, err)
 	}
 
 	applyRunOverrides(cfg, visited["timeout"], timeout, visited["max-concurrency"], maxConcurrency, noOutputFooter, noStdoutRecovery)
@@ -114,8 +102,7 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 		RequiredKeys: requiredKeys,
 	})
 	if err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
-		return ExitError
+		return a.fail("run", ExitError, err)
 	}
 
 	var buf bytes.Buffer

@@ -74,9 +74,8 @@ func (r *Runner) Run(ctx context.Context, jobs []config.Job, opts Options) (*Res
 		pending = nextPending
 	}
 
-	allOK := len(pending) == 0
 	return &Result{
-		OK:    allOK,
+		OK:    len(pending) == 0,
 		RunID: runID,
 		Jobs:  jobResults,
 	}, nil
@@ -169,7 +168,7 @@ func (r *Runner) runAttempt(
 		return att, nil
 	}
 	if res.TimedOut {
-		if ok, _ := validate.Output(pj.absOutFile, opts.OutputKind, opts.RequiredKeys); ok {
+		if validate.Output(pj.absOutFile, opts.OutputKind, opts.RequiredKeys) == validate.ReasonOK {
 			att.Reason = ReasonTimeoutAdopted
 			att.Via = ViaFile
 			return att, nil
@@ -182,20 +181,20 @@ func (r *Runner) runAttempt(
 		return att, nil
 	}
 
-	if ok, reason := validate.Output(pj.absOutFile, opts.OutputKind, opts.RequiredKeys); ok {
+	reason := validate.Output(pj.absOutFile, opts.OutputKind, opts.RequiredKeys)
+	switch {
+	case reason == validate.ReasonOK:
 		att.Reason = ReasonOK
 		att.Via = ViaFile
-		return att, nil
-	} else if rung.StdoutRecovery && !res.StdoutTruncated && validate.RecoverFromStdout(res.Stdout, pj.absOutFile, opts.OutputKind, opts.RequiredKeys) {
+	case rung.StdoutRecovery && !res.StdoutTruncated && validate.RecoverFromStdout(res.Stdout, pj.absOutFile, opts.OutputKind, opts.RequiredKeys):
 		// Truncated stdout is an incomplete prefix; never recover it as
 		// a complete reply. Independently valid files above still count.
 		att.Reason = ReasonOK
 		att.Via = ViaStdout
-		return att, nil
-	} else {
+	default:
 		att.Reason = Reason(reason)
-		return att, nil
 	}
+	return att, nil
 }
 
 func expandArgv(argv []string, promptText, promptFile, absOutFile, sessionID string) []string {

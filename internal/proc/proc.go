@@ -4,17 +4,13 @@
 package proc
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"sort"
 	"strings"
 	"time"
 )
-
-const defaultKillGrace = 5 * time.Second
 
 const groupPollInterval = 5 * time.Millisecond
 
@@ -57,17 +53,8 @@ type ExecExecutor struct{}
 // before returning.
 func (ExecExecutor) Run(ctx context.Context, req Request) Result {
 	start := time.Now()
-	if len(req.Argv) == 0 {
-		return Result{
-			SpawnErr: errors.New("empty argv"),
-			Duration: time.Since(start),
-		}
-	}
 	if ctx.Err() != nil {
-		return Result{
-			Canceled: true,
-			Duration: time.Since(start),
-		}
+		return Result{Canceled: true, Duration: time.Since(start)}
 	}
 
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
@@ -81,34 +68,23 @@ func (ExecExecutor) Run(ctx context.Context, req Request) Result {
 	if req.StdinFile != "" {
 		f, err := os.Open(req.StdinFile) // #nosec G304 -- temp prompt file managed by runner
 		if err != nil {
-			return Result{
-				SpawnErr: err,
-				Duration: time.Since(start),
-			}
+			return Result{SpawnErr: err, Duration: time.Since(start)}
 		}
 		defer func() { _ = f.Close() }()
 		cmd.Stdin = f
 	}
 
-	stdoutBuf := &boundedBuffer{limit: req.MaxStdoutBytes}
-	stderrCounter := &countingDiscard{}
-	cmd.Stdout = stdoutBuf
-	cmd.Stderr = stderrCounter
+	stdout := &boundedBuffer{limit: req.MaxStdoutBytes}
+	stderr := &countingDiscard{}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 
 	if err := cmd.Start(); err != nil {
-		return Result{
-			SpawnErr: err,
-			Duration: time.Since(start),
-		}
+		return Result{SpawnErr: err, Duration: time.Since(start)}
 	}
 
-	type waitResult struct {
-		err error
-	}
-	waitCh := make(chan waitResult, 1)
-	go func() {
-		waitCh <- waitResult{err: cmd.Wait()}
-	}()
+	waitCh := make(chan error, 1)
+	go func() { waitCh <- cmd.Wait() }()
 
 	var timeoutCh <-chan time.Time
 	if req.Timeout > 0 {
@@ -117,55 +93,39 @@ func (ExecExecutor) Run(ctx context.Context, req Request) Result {
 		timeoutCh = timer.C
 	}
 
-	grace := req.KillGrace
-	if grace <= 0 {
-		grace = defaultKillGrace
-	}
-
+	var res Result
+	var waitErr error
 	select {
-	case wr := <-waitCh:
-		res := Result{
-			Stdout:          stdoutBuf.Bytes(),
-			StderrBytes:     stderrCounter.n,
-			Duration:        time.Since(start),
-			StdoutTruncated: stdoutBuf.truncated,
-		}
-		if wr.err == nil {
-			zero := 0
-			res.ExitCode = &zero
-			return res
-		}
-		if sig := exitSignal(cmd.ProcessState); sig != "" {
-			res.Signal = sig
-			return res
-		}
-		code := cmd.ProcessState.ExitCode()
-		res.ExitCode = &code
-		return res
-
+	case waitErr = <-waitCh:
 	case <-ctx.Done():
-		terminateAndReap(cmd.Process, grace, waitCh)
-		return Result{
-			Stdout:          stdoutBuf.Bytes(),
-			StderrBytes:     stderrCounter.n,
-			Duration:        time.Since(start),
-			Canceled:        true,
-			StdoutTruncated: stdoutBuf.truncated,
-		}
-
+		terminateAndReap(cmd.Process, req.KillGrace, waitCh)
+		res.Canceled = true
 	case <-timeoutCh:
-		terminateAndReap(cmd.Process, grace, waitCh)
-		return Result{
-			Stdout:          stdoutBuf.Bytes(),
-			StderrBytes:     stderrCounter.n,
-			Duration:        time.Since(start),
-			TimedOut:        true,
-			StdoutTruncated: stdoutBuf.truncated,
-		}
+		terminateAndReap(cmd.Process, req.KillGrace, waitCh)
+		res.TimedOut = true
 	}
+	res.Stdout = stdout.data
+	res.StdoutTruncated = stdout.truncated
+	res.StderrBytes = stderr.n
+	res.Duration = time.Since(start)
+	if res.Canceled || res.TimedOut {
+		return res
+	}
+	if waitErr == nil {
+		zero := 0
+		res.ExitCode = &zero
+		return res
+	}
+	if sig := exitSignal(cmd.ProcessState); sig != "" {
+		res.Signal = sig
+		return res
+	}
+	code := cmd.ProcessState.ExitCode()
+	res.ExitCode = &code
+	return res
 }
 
-func terminateAndReap[T any](p *os.Process, grace time.Duration, waitCh <-chan T) {
+func terminateAndReap(p *os.Process, grace time.Duration, waitCh <-chan error) {
 	terminateGroup(p)
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
@@ -216,40 +176,22 @@ func mergeEnv(base []string, overrides map[string]string) []string {
 	return out
 }
 
+// boundedBuffer keeps at most limit bytes and records whether more arrived.
+// data stays nil until a non-empty write is kept.
 type boundedBuffer struct {
-	buf       bytes.Buffer
+	data      []byte
 	limit     int64
 	truncated bool
 }
 
 func (b *boundedBuffer) Write(p []byte) (int, error) {
-	if b.limit <= 0 {
-		if len(p) > 0 {
-			b.truncated = true
-		}
-		return len(p), nil
-	}
-	rem := b.limit - int64(b.buf.Len())
-	if int64(len(p)) > rem {
+	n := len(p)
+	if rem := b.limit - int64(len(b.data)); int64(n) > rem {
 		b.truncated = true
+		p = p[:rem]
 	}
-	if rem > 0 {
-		n := int64(len(p))
-		if n > rem {
-			n = rem
-		}
-		_, _ = b.buf.Write(p[:n])
-	}
-	return len(p), nil
-}
-
-func (b *boundedBuffer) Bytes() []byte {
-	if b.buf.Len() == 0 {
-		return nil
-	}
-	out := make([]byte, b.buf.Len())
-	copy(out, b.buf.Bytes())
-	return out
+	b.data = append(b.data, p...)
+	return n, nil
 }
 
 type countingDiscard struct {

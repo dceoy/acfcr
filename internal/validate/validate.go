@@ -29,42 +29,40 @@ const (
 var readFile = os.ReadFile
 
 // Output checks whether path is a valid regular file for the given output kind
-// and required top-level JSON keys.
-func Output(path, kind string, requiredKeys []string) (bool, Reason) {
+// and required top-level JSON keys, returning ReasonOK when it is.
+func Output(path, kind string, requiredKeys []string) Reason {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return false, ReasonMissingOutput
+		return ReasonMissingOutput
 	}
 	data, err := readFile(path)
-	if err != nil {
-		return false, ReasonMissingOutput
-	}
-	if len(bytes.TrimSpace(data)) == 0 {
-		return false, ReasonMissingOutput
+	if err != nil || len(bytes.TrimSpace(data)) == 0 {
+		return ReasonMissingOutput
 	}
 	if kind == KindText {
-		return true, ReasonOK
+		return ReasonOK
 	}
-	return JSONBytes(data, requiredKeys)
+	return checkJSON(data, requiredKeys)
 }
 
-// JSONBytes validates raw bytes as a single JSON value and, when requiredKeys
+// checkJSON validates raw bytes as a single JSON value and, when requiredKeys
 // is non-empty, verifies the root is a JSON object containing every required key.
-func JSONBytes(data []byte, requiredKeys []string) (bool, Reason) {
+func checkJSON(data []byte, requiredKeys []string) Reason {
 	var val any
 	if err := json.Unmarshal(data, &val); err != nil {
-		return false, ReasonInvalidJSON
+		return ReasonInvalidJSON
 	}
-	if len(requiredKeys) > 0 {
-		obj, ok := val.(map[string]any)
-		if !ok {
-			return false, ReasonMissingRequiredKeys
-		}
-		for _, k := range requiredKeys {
-			if _, exists := obj[k]; !exists {
-				return false, ReasonMissingRequiredKeys
-			}
+	if len(requiredKeys) == 0 {
+		return ReasonOK
+	}
+	obj, ok := val.(map[string]any)
+	if !ok {
+		return ReasonMissingRequiredKeys
+	}
+	for _, k := range requiredKeys {
+		if _, exists := obj[k]; !exists {
+			return ReasonMissingRequiredKeys
 		}
 	}
-	return true, ReasonOK
+	return ReasonOK
 }

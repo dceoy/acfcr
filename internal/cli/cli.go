@@ -3,6 +3,8 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -77,4 +79,32 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		_, _ = fmt.Fprintf(a.Stderr, "acfcr: unknown command %q\n\n%s", args[0], usage)
 		return ExitUsage
 	}
+}
+
+func (a *App) newFlagSet(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(a.Stderr)
+	return fs
+}
+
+// parseFlags parses args into fs and rejects positional arguments. When the
+// command must stop (help, bad flags, positional arguments) it returns
+// ok=false and the exit code to return.
+func (a *App) parseFlags(fs *flag.FlagSet, args []string) (code int, ok bool) {
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return ExitOK, false
+		}
+		return ExitUsage, false
+	}
+	if fs.NArg() > 0 {
+		return a.fail(fs.Name(), ExitUsage, fmt.Errorf("unexpected positional arguments: %v", fs.Args())), false
+	}
+	return ExitOK, true
+}
+
+// fail prints err prefixed with the subcommand name and returns code.
+func (a *App) fail(cmd string, code int, err error) int {
+	_, _ = fmt.Fprintf(a.Stderr, "acfcr %s: %v\n", cmd, err)
+	return code
 }

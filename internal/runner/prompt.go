@@ -41,18 +41,24 @@ func preparePrompts(jobs []config.Job, footerEnabled bool, footerTemplate string
 	if err != nil {
 		return "", nil, fmt.Errorf("create temp prompt directory: %w", err)
 	}
+	prepared, err := writePrompts(tmpDir, jobs, footerEnabled, footerTemplate)
+	if err != nil {
+		_ = os.RemoveAll(tmpDir)
+		return "", nil, err
+	}
+	return tmpDir, prepared, nil
+}
 
+func writePrompts(tmpDir string, jobs []config.Job, footerEnabled bool, footerTemplate string) ([]preparedJob, error) {
 	prepared := make([]preparedJob, 0, len(jobs))
 	for i, job := range jobs {
 		absOut, err := canonicalPath(job.OutFile)
 		if err != nil {
-			_ = os.RemoveAll(tmpDir)
-			return "", nil, fmt.Errorf("resolve out_file %q: %w", job.OutFile, err)
+			return nil, fmt.Errorf("resolve out_file %q: %w", job.OutFile, err)
 		}
 		raw, err := os.ReadFile(job.PromptFile) // #nosec G304 -- prompt file path is explicitly supplied by the user
 		if err != nil {
-			_ = os.RemoveAll(tmpDir)
-			return "", nil, fmt.Errorf("read prompt_file %q: %w", job.PromptFile, err)
+			return nil, fmt.Errorf("read prompt_file %q: %w", job.PromptFile, err)
 		}
 		text := string(raw)
 		if footerEnabled {
@@ -60,8 +66,7 @@ func preparePrompts(jobs []config.Job, footerEnabled bool, footerTemplate string
 		}
 		tmpPrompt := filepath.Join(tmpDir, fmt.Sprintf("prompt-%d.txt", i))
 		if err := writePromptFile(tmpPrompt, []byte(text), 0o600); err != nil {
-			_ = os.RemoveAll(tmpDir)
-			return "", nil, fmt.Errorf("write augmented prompt: %w", err)
+			return nil, fmt.Errorf("write augmented prompt: %w", err)
 		}
 		prepared = append(prepared, preparedJob{
 			origOutFile: job.OutFile,
@@ -70,5 +75,5 @@ func preparePrompts(jobs []config.Job, footerEnabled bool, footerTemplate string
 			promptFile:  tmpPrompt,
 		})
 	}
-	return tmpDir, prepared, nil
+	return prepared, nil
 }
