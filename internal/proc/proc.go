@@ -83,8 +83,12 @@ func (ExecExecutor) Run(ctx context.Context, req Request) Result {
 		return Result{SpawnErr: err, Duration: time.Since(start)}
 	}
 
-	waitCh := make(chan error, 1)
-	go func() { waitCh <- cmd.Wait() }()
+	var waitErr error
+	done := make(chan struct{})
+	go func() {
+		waitErr = cmd.Wait()
+		close(done)
+	}()
 
 	var timeoutCh <-chan time.Time
 	if req.Timeout > 0 {
@@ -94,14 +98,13 @@ func (ExecExecutor) Run(ctx context.Context, req Request) Result {
 	}
 
 	var res Result
-	var waitErr error
 	select {
-	case waitErr = <-waitCh:
+	case <-done:
 	case <-ctx.Done():
-		terminateAndReap(cmd.Process, req.KillGrace, waitCh)
+		terminateAndReap(cmd.Process, req.KillGrace, done)
 		res.Canceled = true
 	case <-timeoutCh:
-		terminateAndReap(cmd.Process, req.KillGrace, waitCh)
+		terminateAndReap(cmd.Process, req.KillGrace, done)
 		res.TimedOut = true
 	}
 	res.Stdout = stdout.data
@@ -125,7 +128,7 @@ func (ExecExecutor) Run(ctx context.Context, req Request) Result {
 	return res
 }
 
-func terminateAndReap(p *os.Process, grace time.Duration, waitCh <-chan error) {
+func terminateAndReap(p *os.Process, grace time.Duration, done <-chan struct{}) {
 	terminateGroup(p)
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
@@ -133,11 +136,11 @@ func terminateAndReap(p *os.Process, grace time.Duration, waitCh <-chan error) {
 	for {
 		if !waited {
 			select {
-			case <-waitCh:
+			case <-done:
 				waited = true
 			case <-timer.C:
 				killGroup(p)
-				<-waitCh
+				<-done
 				return
 			}
 			continue
