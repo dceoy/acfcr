@@ -199,71 +199,43 @@ func nearestExistingDir(dir string) string {
 }
 
 // probeDirCaseInsensitive reports whether dir's volume resolves file
-// names case-insensitively, by creating a mixed-case probe file and
-// looking it up under a lower-cased name. When probing is impossible
-// (directory missing, creation denied, unexpected lookup error) it
-// conservatively reports case-insensitive, so possible aliases are
-// rejected rather than silently allowed.
+// names case-insensitively.
 func probeDirCaseInsensitive(dir string) bool {
-	f, err := os.CreateTemp(dir, "AcFcR-PrObE-*")
-	if err != nil {
-		return true
-	}
-	name := f.Name()
-	defer func() { _ = os.Remove(name) }()
-	_ = f.Close()
-	_, statErr := os.Stat(filepath.Join(filepath.Dir(name), strings.ToLower(filepath.Base(name))))
-	// Found under a different case (nil error) or an inconclusive
-	// error both count as case-insensitive; only a clean not-exist
-	// proves the volume is case-sensitive.
-	return statErr == nil || !errors.Is(statErr, os.ErrNotExist)
+	return probeAlias(dir, "AcFcR-PrObE-", "acfcr-probe-")
 }
 
 // probeDirNormalizationInsensitive reports whether dir's volume
-// resolves file names normalization-insensitively (as APFS does in
-// both case modes), by creating a probe file whose name holds a
-// composed character and looking it up under the decomposed spelling.
-// When probing is impossible (directory missing, creation denied,
-// unexpected lookup error) it conservatively reports
-// normalization-insensitive, so possible aliases are rejected rather
-// than silently allowed.
+// resolves composed and decomposed spellings of a character as one
+// name, as APFS does in both case modes.
 func probeDirNormalizationInsensitive(dir string) bool {
-	f, err := os.CreateTemp(dir, "AcFcR-PrObE-\u00e9-*")
-	if err != nil {
-		return true
-	}
-	name := f.Name()
-	defer func() { _ = os.Remove(name) }()
-	_ = f.Close()
-	lookup := strings.Replace(filepath.Base(name), "\u00e9", "e\u0301", 1)
-	_, statErr := os.Stat(filepath.Join(filepath.Dir(name), lookup))
-	// Found under the decomposed spelling (nil error) or an
-	// inconclusive error both count as normalization-insensitive;
-	// only a clean not-exist proves the volume distinguishes them.
-	return statErr == nil || !errors.Is(statErr, os.ErrNotExist)
+	return probeAlias(dir, "AcFcR-PrObE-\u00e9-", "AcFcR-PrObE-e\u0301-")
 }
 
 // probeDirFullCaseFold reports whether dir's volume folds case with
 // full Unicode case folding (as ext4 directories created with the +F
-// casefold feature do, mapping ß to ss), by creating a probe file
-// whose name holds ß and looking it up under the SS spelling. Simple
-// case-insensitive volumes (such as APFS) keep ß and SS distinct and
-// probe negative, so distinct names stay distinct there. When
-// probing is impossible (directory missing, creation denied,
-// unexpected lookup error) it conservatively reports full folding,
-// so possible aliases are rejected rather than silently allowed.
+// casefold feature do, mapping ß to ss). Simple case-insensitive
+// volumes (such as APFS) keep ß and SS distinct and probe negative,
+// so distinct names stay distinct there.
 func probeDirFullCaseFold(dir string) bool {
-	f, err := os.CreateTemp(dir, "AcFcR-PrObE-\u00df-*")
+	return probeAlias(dir, "AcFcR-PrObE-\u00df-", "AcFcR-PrObE-SS-")
+}
+
+// probeAlias creates a probe file in dir whose name starts with prefix
+// and reports whether it is found again under the same name with
+// prefix replaced by alias. When probing is impossible (directory
+// missing, creation denied) or the lookup error is inconclusive, it
+// conservatively reports true, so possible aliases are rejected rather
+// than silently allowed; only a clean not-exist proves the volume
+// distinguishes the two spellings.
+func probeAlias(dir, prefix, alias string) bool {
+	f, err := os.CreateTemp(dir, prefix+"*")
 	if err != nil {
 		return true
 	}
 	name := f.Name()
 	defer func() { _ = os.Remove(name) }()
 	_ = f.Close()
-	lookup := strings.Replace(filepath.Base(name), "\u00df", "SS", 1)
+	lookup := alias + strings.TrimPrefix(filepath.Base(name), prefix)
 	_, statErr := os.Stat(filepath.Join(filepath.Dir(name), lookup))
-	// Found under the SS spelling (nil error) or an inconclusive
-	// error both count as full folding; only a clean not-exist
-	// proves the volume folds ß and SS distinctly.
 	return statErr == nil || !errors.Is(statErr, os.ErrNotExist)
 }

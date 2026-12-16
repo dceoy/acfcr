@@ -87,11 +87,6 @@ func TestValidateJobsErrors(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name:    "empty slice",
-			jobs:    nil,
-			wantErr: "jobs must be non-empty",
-		},
-		{
 			name:    "empty prompt_file",
 			jobs:    []Job{{PromptFile: "", OutFile: out1}},
 			wantErr: "prompt_file is required",

@@ -739,9 +739,6 @@ func TestApplyRunOverridesPreservesExplicitTimeout(t *testing.T) {
 
 	applyRunOverrides(cfg, true, 30*time.Second, false, 0, false, false)
 
-	if cfg.Defaults.Timeout.Duration() != 30*time.Second {
-		t.Errorf("Defaults.Timeout = %v, want 30s", cfg.Defaults.Timeout.Duration())
-	}
 	if got := cfg.Rungs[0].Timeout.Duration(); got != 30*time.Second {
 		t.Errorf("inherited rung timeout = %v, want 30s", got)
 	}

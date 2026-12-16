@@ -51,9 +51,6 @@ func ParseJobs(r io.Reader) ([]Job, error) {
 // ValidateJobs verifies that all jobs have distinct resolved out_file paths and
 // existing, readable, non-directory prompt_file paths.
 func ValidateJobs(jobs []Job) error {
-	if len(jobs) == 0 {
-		return errors.New("jobs must be non-empty")
-	}
 	seenOut := make(map[string]int, len(jobs))
 	for i, j := range jobs {
 		if strings.TrimSpace(j.PromptFile) == "" {

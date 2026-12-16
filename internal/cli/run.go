@@ -19,8 +19,7 @@ import (
 var collisionKey = config.CollisionKey
 
 func (a *App) runCmd(ctx context.Context, args []string) int {
-	fs := flag.NewFlagSet("run", flag.ContinueOnError)
-	fs.SetOutput(a.Stderr)
+	fs := a.newFlagSet("run")
 
 	var (
 		configPath       string
@@ -48,54 +47,40 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 	fs.BoolVar(&noOutputFooter, "no-output-footer", false, "disable appending the output-contract footer")
 	fs.BoolVar(&noStdoutRecovery, "no-stdout-recovery", false, "disable stdout recovery on exit 0")
 
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return ExitOK
-		}
-		return ExitUsage
-	}
-	if fs.NArg() > 0 {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: unexpected positional arguments: %v\n", fs.Args())
-		return ExitUsage
+	if code, ok := a.parseFlags(fs, args); !ok {
+		return code
 	}
 
 	visited := make(map[string]bool)
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 
 	if outputKind != validate.KindJSON && outputKind != validate.KindText {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: --output-kind must be %q or %q, got %q\n", validate.KindJSON, validate.KindText, outputKind)
-		return ExitUsage
+		return a.fail("run", ExitUsage, fmt.Errorf("--output-kind must be %q or %q, got %q", validate.KindJSON, validate.KindText, outputKind))
 	}
 
 	requiredKeys := parseRequiredKeys(requiredKeysRaw)
 	if len(requiredKeys) > 0 && outputKind == validate.KindText {
-		_, _ = fmt.Fprintln(a.Stderr, "acfcr run: --required-keys cannot be used with --output-kind=text")
-		return ExitUsage
+		return a.fail("run", ExitUsage, errors.New("--required-keys cannot be used with --output-kind=text"))
 	}
 	if visited["timeout"] && timeout <= 0 {
-		_, _ = fmt.Fprintln(a.Stderr, "acfcr run: --timeout must be > 0")
-		return ExitUsage
+		return a.fail("run", ExitUsage, errors.New("--timeout must be > 0"))
 	}
 	if visited["max-concurrency"] && maxConcurrency < 0 {
-		_, _ = fmt.Fprintln(a.Stderr, "acfcr run: --max-concurrency must be >= 0")
-		return ExitUsage
+		return a.fail("run", ExitUsage, errors.New("--max-concurrency must be >= 0"))
 	}
 
 	jobs, err := resolveJobs(jobsFile, promptFile, outFile)
 	if err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
-		return ExitUsage
+		return a.fail("run", ExitUsage, err)
 	}
 
 	cfg, resolvedConfigPath, err := a.loadConfig(configPath)
 	if err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
-		return ExitUsage
+		return a.fail("run", ExitUsage, err)
 	}
 
 	if err := config.ValidateJobs(jobs); err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
-		return ExitUsage
+		return a.fail("run", ExitUsage, err)
 	}
 
 	protectedPaths := []string{resolvedConfigPath}
@@ -103,8 +88,7 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 		protectedPaths = append(protectedPaths, jobsFile)
 	}
 	if err := validatePathOverlaps(jobs, resultFile, protectedPaths); err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
-		return ExitUsage
+		return a.fail("run", ExitUsage, err)
 	}
 
 	applyRunOverrides(cfg, visited["timeout"], timeout, visited["max-concurrency"], maxConcurrency, noOutputFooter, noStdoutRecovery)
@@ -114,8 +98,7 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 		RequiredKeys: requiredKeys,
 	})
 	if err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: %v\n", err)
-		return ExitError
+		return a.fail("run", ExitError, err)
 	}
 
 	var buf bytes.Buffer
@@ -124,13 +107,11 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 	_ = enc.Encode(res)
 
 	if _, err := a.Stdout.Write(buf.Bytes()); err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr run: write stdout: %v\n", err)
-		return ExitError
+		return a.fail("run", ExitError, fmt.Errorf("write stdout: %w", err))
 	}
 	if resultFile != "" {
 		if err := validate.WriteFileAtomic(resultFile, buf.Bytes()); err != nil {
-			_, _ = fmt.Fprintf(a.Stderr, "acfcr run: write result file %q: %v\n", resultFile, err)
-			return ExitError
+			return a.fail("run", ExitError, fmt.Errorf("write result file %q: %w", resultFile, err))
 		}
 	}
 
@@ -230,7 +211,6 @@ func applyRunOverrides(
 	noStdoutRecovery bool,
 ) {
 	if overrideTimeout {
-		cfg.Defaults.Timeout = config.Duration(timeout)
 		for i := range cfg.Rungs {
 			if !cfg.Rungs[i].TimeoutExplicit() {
 				cfg.Rungs[i].Timeout = config.Duration(timeout)
@@ -238,7 +218,6 @@ func applyRunOverrides(
 		}
 	}
 	if overrideMaxConc {
-		cfg.Defaults.MaxConcurrency = maxConc
 		for i := range cfg.Rungs {
 			cfg.Rungs[i].MaxConcurrency = maxConc
 		}
@@ -247,7 +226,6 @@ func applyRunOverrides(
 		cfg.Defaults.OutputFooter = false
 	}
 	if noStdoutRecovery {
-		cfg.Defaults.StdoutRecovery = false
 		for i := range cfg.Rungs {
 			cfg.Rungs[i].StdoutRecovery = false
 		}

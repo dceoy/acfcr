@@ -2,76 +2,53 @@ package cli
 
 import (
 	"encoding/json"
-	"errors"
-	"flag"
 	"fmt"
 
 	"github.com/dceoy/acfcr/internal/config"
 )
 
 func (a *App) validateCmd(args []string) int {
-	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
-	fs.SetOutput(a.Stderr)
+	fs := a.newFlagSet("validate")
 	var configPath, jobsFile string
 	fs.StringVar(&configPath, "config", "", "path to chain config JSON")
 	fs.StringVar(&jobsFile, "jobs-file", "", "optional path to batch jobs JSON")
 
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return ExitOK
-		}
-		return ExitUsage
-	}
-	if fs.NArg() > 0 {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr validate: unexpected positional arguments: %v\n", fs.Args())
-		return ExitUsage
+	if code, ok := a.parseFlags(fs, args); !ok {
+		return code
 	}
 
 	_, resolvedConfigPath, err := a.loadConfig(configPath)
 	if err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr validate: %v\n", err)
-		return ExitUsage
+		return a.fail("validate", ExitUsage, err)
 	}
 
 	if jobsFile != "" {
 		jobs, err := config.LoadJobsFile(jobsFile)
 		if err != nil {
-			_, _ = fmt.Fprintf(a.Stderr, "acfcr validate: %v\n", err)
-			return ExitUsage
+			return a.fail("validate", ExitUsage, err)
 		}
 		if err := config.ValidateJobs(jobs); err != nil {
-			_, _ = fmt.Fprintf(a.Stderr, "acfcr validate: %v\n", err)
-			return ExitUsage
+			return a.fail("validate", ExitUsage, err)
 		}
 		if err := validatePathOverlaps(jobs, "", []string{resolvedConfigPath, jobsFile}); err != nil {
-			_, _ = fmt.Fprintf(a.Stderr, "acfcr validate: %v\n", err)
-			return ExitUsage
+			return a.fail("validate", ExitUsage, err)
 		}
 	}
 	return ExitOK
 }
 
 func (a *App) dumpConfigCmd(args []string) int {
-	fs := flag.NewFlagSet("dump-config", flag.ContinueOnError)
-	fs.SetOutput(a.Stderr)
+	fs := a.newFlagSet("dump-config")
 	var configPath string
 	fs.StringVar(&configPath, "config", "", "path to chain config JSON")
 
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return ExitOK
-		}
-		return ExitUsage
-	}
-	if fs.NArg() > 0 {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr dump-config: unexpected positional arguments: %v\n", fs.Args())
-		return ExitUsage
+	if code, ok := a.parseFlags(fs, args); !ok {
+		return code
 	}
 
 	cfg, _, err := a.loadConfig(configPath)
 	if err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr dump-config: %v\n", err)
-		return ExitUsage
+		return a.fail("dump-config", ExitUsage, err)
 	}
 
 	enc := json.NewEncoder(a.Stdout)
@@ -90,8 +67,5 @@ func (a *App) loadConfig(flagPath string) (*config.Config, string, error) {
 		return nil, "", err
 	}
 	cfg, err := config.LoadFile(path)
-	if err != nil {
-		return nil, "", err
-	}
-	return cfg, path, nil
+	return cfg, path, err
 }

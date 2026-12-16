@@ -72,14 +72,14 @@ func writeAndClose(w io.WriteCloser, data []byte) error {
 
 func extractJSON(stdout []byte, requiredKeys []string) []byte {
 	trimmed := bytes.TrimSpace(stdout)
-	if ok, _ := JSONBytes(trimmed, requiredKeys); ok {
+	if checkJSON(trimmed, requiredKeys) == ReasonOK {
 		return trimmed
 	}
 
 	// Stage 2: markdown fenced blocks (```json ... ``` or ``` ... ```).
 	for _, block := range extractFencedBlocks(string(stdout)) {
 		b := bytes.TrimSpace([]byte(block))
-		if ok, _ := JSONBytes(b, requiredKeys); ok {
+		if checkJSON(b, requiredKeys) == ReasonOK {
 			return b
 		}
 	}
@@ -94,7 +94,7 @@ func extractJSON(stdout []byte, requiredKeys []string) []byte {
 		if err := dec.Decode(&raw); err != nil {
 			continue
 		}
-		if ok, _ := JSONBytes(raw, requiredKeys); ok {
+		if checkJSON(raw, requiredKeys) == ReasonOK {
 			return raw
 		}
 		// Skip the whole decoded value so a nested object failing the

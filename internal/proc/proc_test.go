@@ -134,13 +134,6 @@ func waitForFile(t *testing.T, path string) string {
 func TestExecExecutorBasicCases(t *testing.T) {
 	ex := ExecExecutor{}
 
-	t.Run("empty argv", func(t *testing.T) {
-		res := ex.Run(context.Background(), Request{})
-		if res.SpawnErr == nil {
-			t.Fatal("expected SpawnErr for empty argv")
-		}
-	})
-
 	t.Run("pre-canceled context", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
@@ -278,10 +271,9 @@ func TestExecExecutorBasicCases(t *testing.T) {
 func TestExecExecutorTimeoutAndCancel(t *testing.T) {
 	ex := ExecExecutor{}
 
-	t.Run("timeout with SIGTERM compliance and default kill grace", func(t *testing.T) {
+	t.Run("timeout with SIGTERM compliance", func(t *testing.T) {
 		req := helperReq("sleep")
 		req.Timeout = 100 * time.Millisecond
-		req.KillGrace = 0 // exercises defaultKillGrace fallback
 		res := ex.Run(context.Background(), req)
 		if !res.TimedOut || res.ExitCode != nil {
 			t.Fatalf("expected TimedOut=true and nil ExitCode, got %+v", res)

@@ -2,19 +2,22 @@
 // augmentation, and mechanical attempt classification.
 package runner
 
+import "github.com/dceoy/acfcr/internal/validate"
+
 // Reason is the closed enum of mechanical attempt outcomes.
 type Reason string
 
-// Attempt outcome reasons.
+// Attempt outcome reasons. Output-validation outcomes share their values with
+// validate.Reason, so a failed validation converts directly.
 const (
-	ReasonOK                  Reason = "ok"
+	ReasonOK                  Reason = Reason(validate.ReasonOK)
 	ReasonTimeoutAdopted      Reason = "timeout_adopted"
 	ReasonSpawnError          Reason = "spawn_error"
 	ReasonNonzeroExit         Reason = "nonzero_exit"
 	ReasonTimeout             Reason = "timeout"
-	ReasonMissingOutput       Reason = "missing_output"
-	ReasonInvalidJSON         Reason = "invalid_json"
-	ReasonMissingRequiredKeys Reason = "missing_required_keys"
+	ReasonMissingOutput       Reason = Reason(validate.ReasonMissingOutput)
+	ReasonInvalidJSON         Reason = Reason(validate.ReasonInvalidJSON)
+	ReasonMissingRequiredKeys Reason = Reason(validate.ReasonMissingRequiredKeys)
 	ReasonCanceled            Reason = "canceled"
 )
 
