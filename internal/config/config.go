@@ -166,6 +166,8 @@ func ResolvePath(flagPath string, getenv func(string) string, userHomeDir func()
 
 // LoadFile reads, parses, normalizes, and validates a chain config JSON file.
 func LoadFile(path string) (*Config, error) {
+	// The config path is the invoking user's own flag, environment, or default path.
+	// bearer:disable go_gosec_filesystem_filereadtaint
 	data, err := os.ReadFile(path) // #nosec G304 -- config path is explicitly supplied by the user
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
