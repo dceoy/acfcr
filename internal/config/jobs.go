@@ -17,6 +17,8 @@ type Job struct {
 
 // LoadJobsFile reads, strictly parses, and validates a batch jobs JSON file.
 func LoadJobsFile(path string) ([]Job, error) {
+	// The jobs file path is the invoking user's own command-line input.
+	// bearer:disable go_gosec_filesystem_filereadtaint
 	data, err := os.ReadFile(path) // #nosec G304 -- jobs file path is explicitly supplied by the user
 	if err != nil {
 		return nil, fmt.Errorf("read jobs file %q: %w", path, err)
@@ -76,6 +78,8 @@ func ValidateJobs(jobs []Job) error {
 }
 
 func checkReadableFile(path string) error {
+	// Prompt files are the ones the invoking user lists in their own jobs file.
+	// bearer:disable go_gosec_filesystem_filereadtaint
 	f, err := os.Open(path) // #nosec G304 -- prompt file path is explicitly supplied by the user
 	if err != nil {
 		return err
