@@ -40,7 +40,7 @@ func WriteFileAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
-	tmp, err := createTemp(dir, ".acfcr-tmp-*")
+	tmp, err := createTemp(dir, ".eclair-tmp-*")
 	if err != nil {
 		return err
 	}

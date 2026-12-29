@@ -1,5 +1,5 @@
 // Package validate implements deterministic output-file validation and stdout
-// recovery for acfcr.
+// recovery for eclair.
 package validate
 
 import (

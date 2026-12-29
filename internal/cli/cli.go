@@ -1,4 +1,4 @@
-// Package cli implements the acfcr command-line interface.
+// Package cli implements the eclair command-line interface.
 package cli
 
 import (
@@ -9,10 +9,10 @@ import (
 	"io"
 	"os"
 
-	"github.com/dceoy/acfcr/internal/proc"
+	"github.com/dceoy/eclair/internal/proc"
 )
 
-// Version is set at build time with -ldflags "-X github.com/dceoy/acfcr/internal/cli.Version=...".
+// Version is set at build time with -ldflags "-X github.com/dceoy/eclair/internal/cli.Version=...".
 var Version = "dev"
 
 // Exit codes.
@@ -22,16 +22,16 @@ const (
 	ExitUsage = 2 // invalid command line, config, or job inputs
 )
 
-const usage = `acfcr - deterministic fallback-chain runner for AI agent CLIs
+const usage = `eclair - deterministic fallback-chain runner for AI agent CLIs
 
 Usage:
-  acfcr <command> [flags]
+  eclair <command> [flags]
 
 Commands:
   run          Execute the fallback chain for a single job or batch
   validate     Parse and validate a config file (and optional jobs file)
   dump-config  Resolve, validate, and print the effective config JSON
-  version      Print the acfcr version
+  version      Print the eclair version
   help         Print this help
 `
 
@@ -76,7 +76,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		_, _ = fmt.Fprint(a.Stdout, usage)
 		return ExitOK
 	default:
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr: unknown command %q\n\n%s", args[0], usage)
+		_, _ = fmt.Fprintf(a.Stderr, "eclair: unknown command %q\n\n%s", args[0], usage)
 		return ExitUsage
 	}
 }
@@ -105,6 +105,6 @@ func (a *App) parseFlags(fs *flag.FlagSet, args []string) (code int, ok bool) {
 
 // fail prints err prefixed with the subcommand name and returns code.
 func (a *App) fail(cmd string, code int, err error) int {
-	_, _ = fmt.Fprintf(a.Stderr, "acfcr %s: %v\n", cmd, err)
+	_, _ = fmt.Fprintf(a.Stderr, "eclair %s: %v\n", cmd, err)
 	return code
 }

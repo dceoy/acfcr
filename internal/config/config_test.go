@@ -287,13 +287,13 @@ func TestResolvePath(t *testing.T) {
 		{
 			name:     "flag takes precedence",
 			flagPath: "/custom/config.json",
-			env:      map[string]string{"ACFCR_CONFIG": "/env/config.json", "XDG_CONFIG_HOME": "/xdg"},
+			env:      map[string]string{"ECLAIR_CONFIG": "/env/config.json", "XDG_CONFIG_HOME": "/xdg"},
 			home:     "/home/user",
 			want:     "/custom/config.json",
 		},
 		{
-			name: "ACFCR_CONFIG second",
-			env:  map[string]string{"ACFCR_CONFIG": "/env/config.json", "XDG_CONFIG_HOME": "/xdg"},
+			name: "ECLAIR_CONFIG second",
+			env:  map[string]string{"ECLAIR_CONFIG": "/env/config.json", "XDG_CONFIG_HOME": "/xdg"},
 			home: "/home/user",
 			want: "/env/config.json",
 		},
@@ -301,12 +301,12 @@ func TestResolvePath(t *testing.T) {
 			name: "XDG_CONFIG_HOME third",
 			env:  map[string]string{"XDG_CONFIG_HOME": "/xdg"},
 			home: "/home/user",
-			want: filepath.Join("/xdg", "acfcr", "config.json"),
+			want: filepath.Join("/xdg", "eclair", "config.json"),
 		},
 		{
 			name: "home fallback",
 			home: "/home/user",
-			want: filepath.Join("/home/user", ".config", "acfcr", "config.json"),
+			want: filepath.Join("/home/user", ".config", "eclair", "config.json"),
 		},
 		{
 			name:    "home dir error",
@@ -349,9 +349,9 @@ func TestLoadFile(t *testing.T) {
 		t.Errorf("example config rungs = %d, want 2", len(cfg.Rungs))
 	}
 
-	// Not found error names --config and ACFCR_CONFIG.
+	// Not found error names --config and ECLAIR_CONFIG.
 	missing := filepath.Join(dir, "missing.json")
-	if _, err := LoadFile(missing); err == nil || !strings.Contains(err.Error(), "ACFCR_CONFIG") {
+	if _, err := LoadFile(missing); err == nil || !strings.Contains(err.Error(), "ECLAIR_CONFIG") {
 		t.Errorf("LoadFile(missing) err = %v, want actionable not-found error", err)
 	}
 

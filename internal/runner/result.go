@@ -2,7 +2,7 @@
 // augmentation, and mechanical attempt classification.
 package runner
 
-import "github.com/dceoy/acfcr/internal/validate"
+import "github.com/dceoy/eclair/internal/validate"
 
 // Reason is the closed enum of mechanical attempt outcomes.
 type Reason string
