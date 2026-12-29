@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dceoy/acfcr/internal/config"
+	"github.com/dceoy/eclair/internal/config"
 )
 
 // Injectable filesystem hooks for deterministic 100% error-path testing.
@@ -33,11 +33,11 @@ func formatFooter(template, absOutFile string) string {
 	if template != "" {
 		return "\n\n" + strings.ReplaceAll(template, "{out_file}", absOutFile)
 	}
-	return "\n\n---\n[acfcr output contract] Write the final result directly to this file, not only as reply text:\n" + absOutFile + "\n"
+	return "\n\n---\n[eclair output contract] Write the final result directly to this file, not only as reply text:\n" + absOutFile + "\n"
 }
 
 func preparePrompts(jobs []config.Job, footerEnabled bool, footerTemplate string) (string, []preparedJob, error) {
-	tmpDir, err := mkTempDir("", "acfcr-*")
+	tmpDir, err := mkTempDir("", "eclair-*")
 	if err != nil {
 		return "", nil, fmt.Errorf("create temp prompt directory: %w", err)
 	}

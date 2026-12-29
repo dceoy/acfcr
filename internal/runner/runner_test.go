@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dceoy/acfcr/internal/config"
-	"github.com/dceoy/acfcr/internal/proc"
-	"github.com/dceoy/acfcr/internal/validate"
+	"github.com/dceoy/eclair/internal/config"
+	"github.com/dceoy/eclair/internal/proc"
+	"github.com/dceoy/eclair/internal/validate"
 )
 
 type funcExecutor func(ctx context.Context, req proc.Request) proc.Result
@@ -78,11 +78,11 @@ func TestRunnerFallbackReasonsAndNoLeak(t *testing.T) {
 			if !strings.Contains(req.Argv[1], "literal {out_file} ~/keep") {
 				t.Errorf("prompt placeholder was double-substituted or tilde-expanded: %q", req.Argv[1])
 			}
-			if !strings.Contains(req.Argv[1], "[acfcr output contract]") {
+			if !strings.Contains(req.Argv[1], "[eclair output contract]") {
 				t.Errorf("missing output-contract footer in prompt: %q", req.Argv[1])
 			}
 			seenPromptFile = req.Argv[2]
-			if !strings.HasPrefix(req.Argv[4], "acfcr-") {
+			if !strings.HasPrefix(req.Argv[4], "eclair-") {
 				t.Errorf("unexpected session_id: %q", req.Argv[4])
 			}
 			return proc.Result{SpawnErr: errors.New("not found"), Duration: 5 * time.Millisecond}

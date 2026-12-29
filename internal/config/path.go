@@ -201,14 +201,14 @@ func nearestExistingDir(dir string) string {
 // probeDirCaseInsensitive reports whether dir's volume resolves file
 // names case-insensitively.
 func probeDirCaseInsensitive(dir string) bool {
-	return probeAlias(dir, "AcFcR-PrObE-", "acfcr-probe-")
+	return probeAlias(dir, "EcLaIr-PrObE-", "eclair-probe-")
 }
 
 // probeDirNormalizationInsensitive reports whether dir's volume
 // resolves composed and decomposed spellings of a character as one
 // name, as APFS does in both case modes.
 func probeDirNormalizationInsensitive(dir string) bool {
-	return probeAlias(dir, "AcFcR-PrObE-\u00e9-", "AcFcR-PrObE-e\u0301-")
+	return probeAlias(dir, "EcLaIr-PrObE-\u00e9-", "EcLaIr-PrObE-e\u0301-")
 }
 
 // probeDirFullCaseFold reports whether dir's volume folds case with
@@ -217,7 +217,7 @@ func probeDirNormalizationInsensitive(dir string) bool {
 // volumes (such as APFS) keep ß and SS distinct and probe negative,
 // so distinct names stay distinct there.
 func probeDirFullCaseFold(dir string) bool {
-	return probeAlias(dir, "AcFcR-PrObE-\u00df-", "AcFcR-PrObE-SS-")
+	return probeAlias(dir, "EcLaIr-PrObE-\u00df-", "EcLaIr-PrObE-SS-")
 }
 
 // probeAlias creates a probe file in dir whose name starts with prefix

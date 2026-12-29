@@ -1,4 +1,4 @@
-// Package config parses, normalizes, and validates acfcr chain configurations
+// Package config parses, normalizes, and validates eclair chain configurations
 // and batch job manifests.
 package config
 
@@ -144,24 +144,24 @@ type rawRung struct {
 
 // ResolvePath determines the config file path using the precedence:
 //  1. flagPath (--config)
-//  2. ACFCR_CONFIG environment variable
-//  3. $XDG_CONFIG_HOME/acfcr/config.json
-//  4. ~/.config/acfcr/config.json
+//  2. ECLAIR_CONFIG environment variable
+//  3. $XDG_CONFIG_HOME/eclair/config.json
+//  4. ~/.config/eclair/config.json
 func ResolvePath(flagPath string, getenv func(string) string, userHomeDir func() (string, error)) (string, error) {
 	if p := strings.TrimSpace(flagPath); p != "" {
 		return p, nil
 	}
-	if p := strings.TrimSpace(getenv("ACFCR_CONFIG")); p != "" {
+	if p := strings.TrimSpace(getenv("ECLAIR_CONFIG")); p != "" {
 		return p, nil
 	}
 	if xdg := strings.TrimSpace(getenv("XDG_CONFIG_HOME")); xdg != "" {
-		return filepath.Join(xdg, "acfcr", "config.json"), nil
+		return filepath.Join(xdg, "eclair", "config.json"), nil
 	}
 	home, err := userHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("resolve home directory for default config path: %w", err)
 	}
-	return filepath.Join(home, ".config", "acfcr", "config.json"), nil
+	return filepath.Join(home, ".config", "eclair", "config.json"), nil
 }
 
 // LoadFile reads, parses, normalizes, and validates a chain config JSON file.
@@ -172,7 +172,7 @@ func LoadFile(path string) (*Config, error) {
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf(
-				"config file not found at %q (set --config, ACFCR_CONFIG, or create the default config file): %w",
+				"config file not found at %q (set --config, ECLAIR_CONFIG, or create the default config file): %w",
 				path, err,
 			)
 		}

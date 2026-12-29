@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dceoy/acfcr/internal/config"
-	"github.com/dceoy/acfcr/internal/runner"
-	"github.com/dceoy/acfcr/internal/validate"
+	"github.com/dceoy/eclair/internal/config"
+	"github.com/dceoy/eclair/internal/runner"
+	"github.com/dceoy/eclair/internal/validate"
 )
 
 // collisionKey is injectable in tests to cover path-resolution failures.

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/dceoy/acfcr/internal/config"
+	"github.com/dceoy/eclair/internal/config"
 )
 
 func (a *App) validateCmd(args []string) int {
@@ -55,7 +55,7 @@ func (a *App) dumpConfigCmd(args []string) int {
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(cfg); err != nil {
-		_, _ = fmt.Fprintf(a.Stderr, "acfcr dump-config: write stdout: %v\n", err)
+		_, _ = fmt.Fprintf(a.Stderr, "eclair dump-config: write stdout: %v\n", err)
 		return ExitError
 	}
 	return ExitOK

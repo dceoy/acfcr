@@ -1,3 +1,3 @@
-module github.com/dceoy/acfcr
+module github.com/dceoy/eclair
 
 go 1.24
