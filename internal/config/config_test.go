@@ -199,6 +199,11 @@ func TestParseErrors(t *testing.T) {
 			wantErr: "defaults.output_kind must be",
 		},
 		{
+			name:    "null output kind",
+			input:   `{"version":1,"defaults":{"output_kind":null},"rungs":[{"name":"a","argv":["x"]}]}`,
+			wantErr: "string values must not be null",
+		},
+		{
 			name:    "non-string output kind",
 			input:   `{"version":1,"defaults":{"output_kind":1},"rungs":[{"name":"a","argv":["x"]}]}`,
 			wantErr: "decode JSON",

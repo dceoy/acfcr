@@ -581,6 +581,30 @@ func TestRunOutputKindFromConfig(t *testing.T) {
 		}
 	})
 
+	t.Run("required keys allowed when cli json overrides config text", func(t *testing.T) {
+		if code, stderr := run(t, textCfg, "--output-kind", "json", "--required-keys", "answer"); code == ExitUsage {
+			t.Fatalf("run exit = %d, want not %d; stderr=%s", code, ExitUsage, stderr)
+		}
+	})
+
+	t.Run("required keys rejected when cli text overrides config json", func(t *testing.T) {
+		if code, stderr := run(t, jsonCfg, "--output-kind", "text", "--required-keys", "answer"); code != ExitUsage {
+			t.Fatalf("run exit = %d, want %d; stderr=%s", code, ExitUsage, stderr)
+		}
+	})
+
+	t.Run("invalid config rejected even with valid cli override", func(t *testing.T) {
+		if code, stderr := run(t, badCfg, "--output-kind", "text"); code != ExitUsage {
+			t.Fatalf("run exit = %d, want %d; stderr=%s", code, ExitUsage, stderr)
+		}
+	})
+
+	t.Run("explicitly empty cli output kind rejected", func(t *testing.T) {
+		if code, stderr := run(t, textCfg, "--output-kind="); code != ExitUsage {
+			t.Fatalf("run exit = %d, want %d; stderr=%s", code, ExitUsage, stderr)
+		}
+	})
+
 	t.Run("invalid config output kind rejected", func(t *testing.T) {
 		code, stderr := run(t, badCfg)
 		if code != ExitUsage {

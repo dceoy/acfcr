@@ -119,6 +119,23 @@ func (s *nonNullString) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// optionalString records whether a JSON string field was present, so an
+// explicit null can be rejected instead of decoding as absent.
+type optionalString struct {
+	set   bool
+	value string
+}
+
+func (s *optionalString) UnmarshalJSON(b []byte) error {
+	var v nonNullString
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	s.set = true
+	s.value = string(v)
+	return nil
+}
+
 type rawConfig struct {
 	Version  *int        `json:"version"`
 	Defaults rawDefaults `json:"defaults"`
@@ -126,14 +143,14 @@ type rawConfig struct {
 }
 
 type rawDefaults struct {
-	Timeout              *Duration `json:"timeout"`
-	KillGrace            *Duration `json:"kill_grace"`
-	MaxConcurrency       *int      `json:"max_concurrency"`
-	OutputFooter         *bool     `json:"output_footer"`
-	OutputFooterTemplate string    `json:"output_footer_template"`
-	OutputKind           *string   `json:"output_kind"`
-	StdoutRecovery       *bool     `json:"stdout_recovery"`
-	MaxStdoutBytes       *int64    `json:"max_stdout_bytes"`
+	Timeout              *Duration      `json:"timeout"`
+	KillGrace            *Duration      `json:"kill_grace"`
+	MaxConcurrency       *int           `json:"max_concurrency"`
+	OutputFooter         *bool          `json:"output_footer"`
+	OutputFooterTemplate string         `json:"output_footer_template"`
+	OutputKind           optionalString `json:"output_kind"`
+	StdoutRecovery       *bool          `json:"stdout_recovery"`
+	MaxStdoutBytes       *int64         `json:"max_stdout_bytes"`
 }
 
 type rawRung struct {
@@ -261,8 +278,8 @@ func normalizeDefaults(raw rawDefaults) (Defaults, error) {
 	if raw.OutputFooter != nil {
 		defs.OutputFooter = *raw.OutputFooter
 	}
-	if raw.OutputKind != nil {
-		kind := *raw.OutputKind
+	if raw.OutputKind.set {
+		kind := raw.OutputKind.value
 		if kind != validate.KindJSON && kind != validate.KindText {
 			return Defaults{}, fmt.Errorf("defaults.output_kind must be %q or %q, got %q", validate.KindJSON, validate.KindText, kind)
 		}
