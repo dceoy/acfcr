@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dceoy/eclair/internal/validate"
 )
 
 func TestParseValidAndNormalize(t *testing.T) {
@@ -20,6 +22,7 @@ func TestParseValidAndNormalize(t *testing.T) {
 			"max_concurrency": 4,
 			"output_footer": false,
 			"output_footer_template": "Write to {out_file}",
+			"output_kind": "text",
 			"stdout_recovery": false,
 			"max_stdout_bytes": 1024
 		},
@@ -62,6 +65,9 @@ func TestParseValidAndNormalize(t *testing.T) {
 	}
 	if cfg.Defaults.OutputFooterTemplate != "Write to {out_file}" {
 		t.Errorf("Defaults.OutputFooterTemplate = %q", cfg.Defaults.OutputFooterTemplate)
+	}
+	if cfg.Defaults.OutputKind != validate.KindText {
+		t.Errorf("Defaults.OutputKind = %q, want %q", cfg.Defaults.OutputKind, validate.KindText)
 	}
 	if cfg.Defaults.StdoutRecovery {
 		t.Error("Defaults.StdoutRecovery = true, want false")
@@ -114,6 +120,7 @@ func TestParseDefaultsOmitted(t *testing.T) {
 		cfg.Defaults.KillGrace.Duration() != DefaultKillGrace ||
 		cfg.Defaults.MaxConcurrency != DefaultMaxConcurrency ||
 		cfg.Defaults.OutputFooter != DefaultOutputFooter ||
+		cfg.Defaults.OutputKind != DefaultOutputKind ||
 		cfg.Defaults.StdoutRecovery != DefaultStdoutRecovery ||
 		cfg.Defaults.MaxStdoutBytes != DefaultMaxStdoutBytes {
 		t.Errorf("unexpected defaults: %+v", cfg.Defaults)
@@ -180,6 +187,26 @@ func TestParseErrors(t *testing.T) {
 			name:    "zero max_stdout_bytes",
 			input:   `{"version":1,"defaults":{"max_stdout_bytes":0},"rungs":[{"name":"a","argv":["x"]}]}`,
 			wantErr: "defaults.max_stdout_bytes must be > 0",
+		},
+		{
+			name:    "invalid output kind",
+			input:   `{"version":1,"defaults":{"output_kind":"yaml"},"rungs":[{"name":"a","argv":["x"]}]}`,
+			wantErr: "defaults.output_kind must be",
+		},
+		{
+			name:    "empty output kind",
+			input:   `{"version":1,"defaults":{"output_kind":""},"rungs":[{"name":"a","argv":["x"]}]}`,
+			wantErr: "defaults.output_kind must be",
+		},
+		{
+			name:    "null output kind",
+			input:   `{"version":1,"defaults":{"output_kind":null},"rungs":[{"name":"a","argv":["x"]}]}`,
+			wantErr: "string values must not be null",
+		},
+		{
+			name:    "non-string output kind",
+			input:   `{"version":1,"defaults":{"output_kind":1},"rungs":[{"name":"a","argv":["x"]}]}`,
+			wantErr: "decode JSON",
 		},
 		{
 			name:    "empty rungs",

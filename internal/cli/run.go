@@ -41,7 +41,7 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 	fs.StringVar(&jobsFile, "jobs-file", "", "batch mode: path to JSON array of {prompt_file, out_file}")
 	fs.DurationVar(&timeout, "timeout", 0, "override default per-rung timeout (e.g. 10m, 600s)")
 	fs.StringVar(&requiredKeysRaw, "required-keys", "", "comma-separated required top-level JSON object keys")
-	fs.StringVar(&outputKind, "output-kind", validate.KindJSON, "output validation mode: json or text")
+	fs.StringVar(&outputKind, "output-kind", "", "output validation mode: json or text (default: config defaults.output_kind)")
 	fs.StringVar(&resultFile, "result-file", "", "atomically write result JSON here in addition to stdout")
 	fs.IntVar(&maxConcurrency, "max-concurrency", 0, "max concurrent jobs per rung (0 = unlimited)")
 	fs.BoolVar(&noOutputFooter, "no-output-footer", false, "disable appending the output-contract footer")
@@ -54,14 +54,10 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 	visited := make(map[string]bool)
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 
-	if outputKind != validate.KindJSON && outputKind != validate.KindText {
+	if visited["output-kind"] && outputKind != validate.KindJSON && outputKind != validate.KindText {
 		return a.fail("run", ExitUsage, fmt.Errorf("--output-kind must be %q or %q, got %q", validate.KindJSON, validate.KindText, outputKind))
 	}
 
-	requiredKeys := parseRequiredKeys(requiredKeysRaw)
-	if len(requiredKeys) > 0 && outputKind == validate.KindText {
-		return a.fail("run", ExitUsage, errors.New("--required-keys cannot be used with --output-kind=text"))
-	}
 	if visited["timeout"] && timeout <= 0 {
 		return a.fail("run", ExitUsage, errors.New("--timeout must be > 0"))
 	}
@@ -79,6 +75,15 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 		return a.fail("run", ExitUsage, err)
 	}
 
+	effectiveKind := cfg.Defaults.OutputKind
+	if visited["output-kind"] {
+		effectiveKind = outputKind
+	}
+	requiredKeys := parseRequiredKeys(requiredKeysRaw)
+	if len(requiredKeys) > 0 && effectiveKind == validate.KindText {
+		return a.fail("run", ExitUsage, errors.New("--required-keys cannot be used with output kind \"text\""))
+	}
+
 	if err := config.ValidateJobs(jobs); err != nil {
 		return a.fail("run", ExitUsage, err)
 	}
@@ -94,7 +99,7 @@ func (a *App) runCmd(ctx context.Context, args []string) int {
 	applyRunOverrides(cfg, visited["timeout"], timeout, visited["max-concurrency"], maxConcurrency, noOutputFooter, noStdoutRecovery)
 
 	res, err := runner.New(cfg, a.NewExecutor()).Run(ctx, jobs, runner.Options{
-		OutputKind:   outputKind,
+		OutputKind:   effectiveKind,
 		RequiredKeys: requiredKeys,
 	})
 	if err != nil {

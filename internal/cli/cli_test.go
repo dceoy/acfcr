@@ -203,6 +203,9 @@ func TestValidateAndDumpConfig(t *testing.T) {
 		if len(parsed.Rungs) != 1 || parsed.Rungs[0].Stdin != config.StdinNone {
 			t.Errorf("unexpected dumped config: %+v", parsed)
 		}
+		if parsed.Defaults.OutputKind != config.DefaultOutputKind {
+			t.Errorf("dumped defaults.output_kind = %q, want %q", parsed.Defaults.OutputKind, config.DefaultOutputKind)
+		}
 
 		// Failing stdout write.
 		appFail := &App{
@@ -498,6 +501,117 @@ func TestRunErrors(t *testing.T) {
 		})
 		if code != ExitError {
 			t.Errorf("result-file write error exit = %d, want %d", code, ExitError)
+		}
+	})
+}
+
+func TestRunOutputKindFromConfig(t *testing.T) {
+	dir := t.TempDir()
+	promptPath := filepath.Join(dir, "p.txt")
+	if err := os.WriteFile(promptPath, []byte("hi"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outPath := filepath.Join(dir, "o.txt")
+
+	// The rung writes a non-JSON payload, so the run outcome depends on the
+	// effective output kind.
+	writeCfg := func(t *testing.T, name string, defaults map[string]any) string {
+		t.Helper()
+		cfg := map[string]any{
+			"version": 1,
+			"rungs": []map[string]any{
+				{
+					"name": "r1",
+					"argv": []string{os.Args[0], "-test.run=^TestHelperProcess$"},
+					"env": map[string]string{
+						"ECLAIR_CLI_HELPER":     "write_file",
+						"ECLAIR_HELPER_OUT":     outPath,
+						"ECLAIR_HELPER_PAYLOAD": "plain text output",
+					},
+				},
+			},
+		}
+		if defaults != nil {
+			cfg["defaults"] = defaults
+		}
+		cfgPath := filepath.Join(dir, name)
+		writeJSONFile(t, cfgPath, cfg)
+		return cfgPath
+	}
+	textCfg := writeCfg(t, "text.json", map[string]any{"output_kind": "text"})
+	jsonCfg := writeCfg(t, "json.json", map[string]any{"output_kind": "json"})
+	absentCfg := writeCfg(t, "absent.json", nil)
+	badCfg := writeCfg(t, "bad.json", map[string]any{"output_kind": "yaml"})
+
+	run := func(t *testing.T, cfgPath string, extra ...string) (int, string) {
+		t.Helper()
+		app, _, stderr := newTestApp(nil, dir, nil)
+		args := append([]string{"run", "--config", cfgPath, "--prompt-file", promptPath, "--out-file", outPath}, extra...)
+		code := app.Run(context.Background(), args)
+		return code, stderr.String()
+	}
+
+	t.Run("config text kind honored", func(t *testing.T) {
+		if code, stderr := run(t, textCfg); code != ExitOK {
+			t.Fatalf("run exit = %d, want 0; stderr=%s", code, stderr)
+		}
+	})
+
+	t.Run("absent output kind defaults to json", func(t *testing.T) {
+		if code, stderr := run(t, absentCfg); code != ExitError {
+			t.Fatalf("run exit = %d, want %d; stderr=%s", code, ExitError, stderr)
+		}
+	})
+
+	t.Run("cli json override wins over config text", func(t *testing.T) {
+		if code, stderr := run(t, textCfg, "--output-kind", "json"); code != ExitError {
+			t.Fatalf("run exit = %d, want %d; stderr=%s", code, ExitError, stderr)
+		}
+	})
+
+	t.Run("cli text override wins over config json", func(t *testing.T) {
+		if code, stderr := run(t, jsonCfg, "--output-kind", "text"); code != ExitOK {
+			t.Fatalf("run exit = %d, want 0; stderr=%s", code, stderr)
+		}
+	})
+
+	t.Run("required keys rejected with config text kind", func(t *testing.T) {
+		if code, stderr := run(t, textCfg, "--required-keys", "answer"); code != ExitUsage {
+			t.Fatalf("run exit = %d, want %d; stderr=%s", code, ExitUsage, stderr)
+		}
+	})
+
+	t.Run("required keys allowed when cli json overrides config text", func(t *testing.T) {
+		if code, stderr := run(t, textCfg, "--output-kind", "json", "--required-keys", "answer"); code == ExitUsage {
+			t.Fatalf("run exit = %d, want not %d; stderr=%s", code, ExitUsage, stderr)
+		}
+	})
+
+	t.Run("required keys rejected when cli text overrides config json", func(t *testing.T) {
+		if code, stderr := run(t, jsonCfg, "--output-kind", "text", "--required-keys", "answer"); code != ExitUsage {
+			t.Fatalf("run exit = %d, want %d; stderr=%s", code, ExitUsage, stderr)
+		}
+	})
+
+	t.Run("invalid config rejected even with valid cli override", func(t *testing.T) {
+		if code, stderr := run(t, badCfg, "--output-kind", "text"); code != ExitUsage {
+			t.Fatalf("run exit = %d, want %d; stderr=%s", code, ExitUsage, stderr)
+		}
+	})
+
+	t.Run("explicitly empty cli output kind rejected", func(t *testing.T) {
+		if code, stderr := run(t, textCfg, "--output-kind="); code != ExitUsage {
+			t.Fatalf("run exit = %d, want %d; stderr=%s", code, ExitUsage, stderr)
+		}
+	})
+
+	t.Run("invalid config output kind rejected", func(t *testing.T) {
+		code, stderr := run(t, badCfg)
+		if code != ExitUsage {
+			t.Fatalf("run exit = %d, want %d; stderr=%s", code, ExitUsage, stderr)
+		}
+		if !strings.Contains(stderr, "defaults.output_kind") {
+			t.Errorf("stderr = %q, want defaults.output_kind error", stderr)
 		}
 	})
 }
