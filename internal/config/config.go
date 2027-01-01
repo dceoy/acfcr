@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/dceoy/eclair/internal/validate"
 )
 
 // SupportedVersion is the only supported chain config schema version.
@@ -25,6 +27,7 @@ const (
 	DefaultOutputFooter   = true
 	DefaultStdoutRecovery = true
 	DefaultMaxStdoutBytes = int64(16 * 1024 * 1024) // 16 MiB
+	DefaultOutputKind     = validate.KindJSON
 )
 
 // Stdin mode values for rungs.
@@ -75,6 +78,7 @@ type Defaults struct {
 	MaxConcurrency       int      `json:"max_concurrency"`
 	OutputFooter         bool     `json:"output_footer"`
 	OutputFooterTemplate string   `json:"output_footer_template,omitempty"`
+	OutputKind           string   `json:"output_kind"`
 	StdoutRecovery       bool     `json:"stdout_recovery"`
 	MaxStdoutBytes       int64    `json:"max_stdout_bytes"`
 }
@@ -127,6 +131,7 @@ type rawDefaults struct {
 	MaxConcurrency       *int      `json:"max_concurrency"`
 	OutputFooter         *bool     `json:"output_footer"`
 	OutputFooterTemplate string    `json:"output_footer_template"`
+	OutputKind           *string   `json:"output_kind"`
 	StdoutRecovery       *bool     `json:"stdout_recovery"`
 	MaxStdoutBytes       *int64    `json:"max_stdout_bytes"`
 }
@@ -231,6 +236,7 @@ func normalizeDefaults(raw rawDefaults) (Defaults, error) {
 		MaxConcurrency:       DefaultMaxConcurrency,
 		OutputFooter:         DefaultOutputFooter,
 		OutputFooterTemplate: raw.OutputFooterTemplate,
+		OutputKind:           DefaultOutputKind,
 		StdoutRecovery:       DefaultStdoutRecovery,
 		MaxStdoutBytes:       DefaultMaxStdoutBytes,
 	}
@@ -254,6 +260,13 @@ func normalizeDefaults(raw rawDefaults) (Defaults, error) {
 	}
 	if raw.OutputFooter != nil {
 		defs.OutputFooter = *raw.OutputFooter
+	}
+	if raw.OutputKind != nil {
+		kind := *raw.OutputKind
+		if kind != validate.KindJSON && kind != validate.KindText {
+			return Defaults{}, fmt.Errorf("defaults.output_kind must be %q or %q, got %q", validate.KindJSON, validate.KindText, kind)
+		}
+		defs.OutputKind = kind
 	}
 	if raw.StdoutRecovery != nil {
 		defs.StdoutRecovery = *raw.StdoutRecovery
